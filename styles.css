@@ -23,6 +23,17 @@
   line-gap-override: 0%;
 }
 
+/* Candlescript (Demo Version), the script on the printed card, letters only; "&" falls back to Great Vibes */
+@font-face {
+  font-family: "HA Names";
+  src: url("fonts/candlescript-demo.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+  ascent-override: 92.8%;
+  descent-override: 62.8%;
+  line-gap-override: 0%;
+}
+
 @font-face {
   font-family: "HA Serif";
   src: url("fonts/cormorant-600i.woff2") format("woff2");
@@ -233,8 +244,8 @@ html.js:not(.is-open) .story {
 }
 
 .gv {
-  --bo: 0.725;
-  font-family: var(--script);
+  --bo: 0.65;
+  font-family: "HA Names", var(--script);
   font-style: normal;
   font-weight: 400;
 }
@@ -287,6 +298,8 @@ html.js:not(.is-open) .story {
 }
 
 .c-amp {
+  --bo: 0.725;
+  font-family: var(--script);
   color: #b17b2c;
 }
 
