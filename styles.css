@@ -1125,3 +1125,30 @@ html.debug-text .foil,
 html.debug-text .reveal {
   display: none !important;
 }
+
+/* background music toggle (only shown when the audio file loads) */
+.music-btn {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid rgb(255 244 214 / 0.7);
+  border-radius: 50%;
+  color: #fff4d6;
+  background: rgb(80 28 40 / 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.music-btn[hidden] { display: none; }
+.music-btn svg { width: 22px; height: 22px; }
+.music-btn .slash { display: none; }
+.music-btn.is-off .slash { display: block; }
+.music-btn:focus-visible { outline: 2px solid #fff4d6; outline-offset: 3px; }

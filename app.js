@@ -357,6 +357,73 @@
     }
   }, { passive: true });
 
+  /* ---------- background music ---------- */
+  // Browsers only allow sound after a tap, so it starts when the doors open. The button appears only if
+  // the file loads (audio/wedding-music.mp3), so the page is unchanged until the music is added.
+  var music = null, musicBtn = null, musicOn = false, musicWanted = true, fadeTimer = 0;
+  var MUSIC_VOL = 0.55;
+
+  function fadeTo(v, ms, done) {
+    clearInterval(fadeTimer);
+    var from = music.volume, t0 = Date.now();
+    fadeTimer = setInterval(function () {
+      var k = Math.min(1, (Date.now() - t0) / ms);
+      music.volume = from + (v - from) * k;
+      if (k >= 1) { clearInterval(fadeTimer); if (done) done(); }
+    }, 40);
+  }
+
+  function setMusicUi() {
+    if (!musicBtn) return;
+    musicBtn.setAttribute("aria-pressed", musicOn ? "true" : "false");
+    musicBtn.classList.toggle("is-off", !musicOn);
+    musicBtn.setAttribute("aria-label", musicOn ? "Mute the music" : "Play the music");
+  }
+
+  function playMusic() {
+    if (!music || !musicWanted || musicOn) return;
+    music.volume = 0;
+    var p = music.play();
+    var ok = function () { musicOn = true; setMusicUi(); fadeTo(MUSIC_VOL, 2500); };
+    if (p && p.then) p.then(ok, function () {
+      // not allowed yet (swipe is not a tap): try again on the next real tap or key press
+      var again = function () {
+        doc.removeEventListener("pointerup", again); doc.removeEventListener("keydown", again);
+        playMusic();
+      };
+      doc.addEventListener("pointerup", again); doc.addEventListener("keydown", again);
+    }); else ok();
+  }
+
+  function initMusic() {
+    music = new Audio();
+    music.loop = true;
+    music.preload = "none";
+    music.src = "audio/wedding-music.mp3";
+    music.addEventListener("error", function () { music = null; });
+    musicBtn = doc.createElement("button");
+    musicBtn.type = "button";
+    musicBtn.className = "music-btn is-off";
+    musicBtn.hidden = true;
+    musicBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/><path class="slash" d="M3 3l18 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+    setMusicUi();
+    musicBtn.addEventListener("click", function () {
+      if (!music) return;
+      if (musicOn) { musicWanted = false; musicOn = false; setMusicUi(); fadeTo(0, 400, function () { music.pause(); }); }
+      else { musicWanted = true; playMusic(); }
+    });
+    doc.body.appendChild(musicBtn);
+    // show the button only if the file is really there
+    if (window.fetch) fetch(music.src, { method: "HEAD" }).then(function (r) {
+      if (r.ok) musicBtn.hidden = false; else music = null;
+    }, function () { music = null; });
+  }
+
+  doc.addEventListener("visibilitychange", function () {
+    if (!music || !musicOn) return;
+    if (doc.hidden) music.pause(); else music.play().catch(function () {});
+  });
+
   /* ---------- the peacock doors ---------- */
 
   var doorScene = doc.querySelector(".s-doors");
@@ -369,6 +436,7 @@
     doorScene.classList.add("is-opening");
     root.classList.add("is-open");            // unlocks scrolling and starts the swing
     warm(1);
+    playMusic();
     setTimeout(function () {
       doorScene.classList.add("is-opened");    // drop the door layers
       if (current <= 0) go(1);                 // unless the guest already moved on
@@ -378,6 +446,8 @@
       if (current === 1) root.classList.add("show-hint");
     }, reduce ? 1600 : 4600);
   }
+
+  initMusic();
 
   if (!doorScene) {
     opened = true;
@@ -396,7 +466,7 @@
     // so does tabbing (or a screen reader) moving past them, which scrolls the story behind them
     doc.addEventListener("focusin", function (e) {
       var t = e.target;
-      if (!opened && t && t.nodeType === 1 && t !== doc.body && !doorScene.contains(t)) openDoors();
+      if (!opened && t && t.nodeType === 1 && t !== doc.body && t !== musicBtn && !doorScene.contains(t)) openDoors();
     });
     // fetch the invitation once the first view has finished loading
     window.addEventListener("load", function () { setTimeout(function () { warm(1); }, 400); });
