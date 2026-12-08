@@ -326,7 +326,8 @@
     if (i === current) return;
     current = i;
     scenes.forEach(function (s, n) { s.classList.toggle("is-active", n === i); });
-    if (i !== 1) root.classList.remove("show-hint");
+    // (on the walk, the hint first shows at the opened doors, and goes once the guest sets off)
+    if (i !== 1 && !(walk && i === 0)) root.classList.remove("show-hint");
   }
 
   // the rail marks the nearest place
@@ -655,9 +656,10 @@
       }, 260);
     }
 
+    var setOff = false;     // the guest has walked on from the doors by themselves
     story.addEventListener("scroll", function () {
       if (frozen || !M) return;
-      if (!anim) { follow(); settle(); }
+      if (!anim) { follow(); settle(); if (opened && story.scrollTop > 2) setOff = true; }
       wake();
     }, { passive: true });
 
@@ -709,14 +711,18 @@
         cam.z = cam.target;
         wake();
       },
-      // the doors have opened: lead the guest up the path to the invitation, unless they set off themselves
+      // the doors stand open: the guest may walk on whenever they like
+      unlock: function () {
+        root.classList.remove("walk-lock");
+      },
+      // a while later, lead them up the path to the invitation, unless they have set off themselves
       enter: function (done) {
         root.classList.remove("walk-lock");
-        if (story.scrollTop > 2 || here !== 0) return;
+        if (setOff || anim || touching || story.scrollTop > 2 || here !== 0) return;
         warm(1);
         story.scrollTop = M.b[0];
         follow();
-        glide(M.a[1] + 1, 4600, function () {
+        glide(M.a[1] + 1, 5600, function () {
           story.scrollTop = scrollFor(1);
           follow();
           wake();
@@ -883,14 +889,20 @@
     warm(1);
     playMusic();
     if (walk) {
+      // the doors swing open on the Ganesha garden, and the guest stays there a while: they can walk on
+      // whenever they like (the hint says how); if they have not after some four seconds, the walk leads
+      // them on up the path to the invitation
       setTimeout(function () {
-        // the doors have swung open on the Ganesha garden: walk on up the path to the invitation
+        walk.unlock();
+        if (current === 0) root.classList.add("show-hint");
+      }, 2000);
+      setTimeout(function () { doorScene.classList.add("is-opened"); }, 2600);   // drop the door layers
+      setTimeout(function () {
         walk.enter(function () {
           setTimeout(function () { if (current === 1) root.classList.add("show-hint"); }, 700);
         });
-        if (keyboard) pendingFocusOn(1);
-      }, 1900);
-      setTimeout(function () { doorScene.classList.add("is-opened"); }, 2600);   // drop the door layers
+      }, 6000);
+      if (keyboard) pendingFocusOn(1);
       return;
     }
     setTimeout(function () {
@@ -908,7 +920,7 @@
     var t0 = Date.now();
     (function wait() {
       if (current === i) scenes[i].focus({ preventScroll: true });
-      else if (Date.now() - t0 < 9000) setTimeout(wait, 200);
+      else if (Date.now() - t0 < 16000) setTimeout(wait, 200);
     })();
   }
 

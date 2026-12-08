@@ -20,7 +20,9 @@ html.journey .world {
   background: #f3e6cc;
 }
 
-html.journey .world canvas {
+/* (only the world's own two canvases: the scratch cards inside the paintings are canvases too, and they
+   must keep taking touches) */
+html.journey .world > canvas {
   position: absolute;
   inset: 0;
   width: 100%;

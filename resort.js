@@ -30,6 +30,8 @@
   var LAMP_EVERY = 6;
   var CLEAR_BEFORE = 4.4;                 // nothing stands between a guest at a gate and the gate itself
   var CLEAR_AFTER = 2.4;
+  var GATE_SIDE = 0.34;                   // the gate's opening is this much wider than the painting each side,
+  var GATE_TOP = 0.36;                    // and this much taller
   var BEYOND = 70;                        // road drawn past the last gate
 
   /* ---------- the light of each place: sky colours at the zenith, mid-sky and the horizon ----------
@@ -147,13 +149,17 @@
         g.fillStyle = r() < 0.5 ? "rgba(20,50,14,.6)" : "rgba(110,160,70,.55)";
         g.beginPath(); g.ellipse(a + r() * w, r() * H, 2.2 * TS, 1.3 * TS, r() * 3, 0, 6.2832); g.fill();
       }
+      // each flower a shaded head, darker underneath and lit on top, among leaves
       for (var f = 0; f < 3000; f++) {
-        var fx = r(), x = a + fx * w;
+        var fx = r(), x = a + fx * w, fy = r() * H, fr = (1.5 + r() * 1.2) * TS;
         var near = sd > 0 ? fx : 1 - fx;          // 0 by the kerb, 1 at the lawn
         var col;
-        if (near < 0.55) col = r() < 0.6 ? "#f39a1e" : "#ffc93a";
-        else col = r() < 0.55 ? "#e8607e" : r() < 0.5 ? "#fff1e0" : "#c33a6b";
-        dot(x, r() * H, (1.5 + r() * 1.2) * TS, col);
+        if (near < 0.55) col = r() < 0.6 ? [243, 154, 30] : [255, 201, 58];
+        else col = r() < 0.55 ? [232, 96, 126] : r() < 0.5 ? [255, 241, 224] : [195, 58, 107];
+        var dim = 0.85 + 0.2 * r();
+        dot(x, fy + fr * 0.25, fr * 1.08, rgba(mix(col, [30, 40, 16], 0.55)));
+        dot(x, fy, fr * 0.86, rgba(col.map(function (v) { return Math.min(255, v * dim); })));
+        dot(x - fr * 0.25, fy - fr * 0.3, fr * 0.34, rgba(mix(col, [255, 250, 225], 0.55), 0.85));
       }
       var kx = sd > 0 ? X(1.2) : X(-1.3);
       g.fillStyle = "#f3ede1"; g.fillRect(kx, 0, 0.1 * TEX_PPM, H);
@@ -218,84 +224,491 @@
     });
   }
 
-  function makeCypress() {
-    return sheet(1.3, 6, 100, function (g) {
-      var r = rng(77);
-      g.fillStyle = "#4a3320"; g.fillRect(-0.06, -0.5, 0.12, 0.5);
-      // a tall flame: widest a third of the way up, pointed at the top
-      function half(y) { var t = y / 5.8; return 0.56 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.98 + 0.02)), 0.75) * (1 - 0.25 * t); }
+  /* the greenery. Each tree is built the way a painter builds one: a trunk forking into limbs, and a crown of
+     many clumps of leaves. Every leaf is shaded by where it faces (the sun stands to the right of the road,
+     a little in front) on its clump and on the crown as a whole, darker deep inside the crown and on its
+     underside, so the crown reads as a rounded mass of foliage rather than a flat shape. Leaves are drawn
+     in batches of one shade, darkest first, so a few thousand of them cost only a few hundred fills. */
+
+  var SUN = (function () { var x = 0.6, y = 0.62, z = 0.5, l = Math.sqrt(x * x + y * y + z * z); return [x / l, y / l, z / l]; })();
+  var NB = 16;              // shades per batch
+
+  // a colour ramp through some stops, as NB flat colours
+  function ramp(stops) {
+    var out = [];
+    for (var i = 0; i < NB; i++) {
+      var t = i / (NB - 1) * (stops.length - 1), j = Math.min(stops.length - 2, Math.floor(t));
+      out.push(rgba(mix(stops[j], stops[j + 1], t - j)));
+    }
+    return out;
+  }
+
+  function bins() { var b = []; for (var i = 0; i < NB; i++) b.push([]); return b; }
+  function binOf(s) { return Math.max(0, Math.min(NB - 1, Math.round(s * (NB - 1)))); }
+
+  // fill batches of small leaves (stored as x, y, angle, length, width), darkest batch first
+  function drawLeaves(g, b, cols) {
+    for (var i = 0; i < NB; i++) {
+      var L = b[i];
+      if (!L.length) continue;
+      g.fillStyle = cols[i];
       g.beginPath();
-      g.moveTo(0, -0.25);
-      for (var y = 0.25; y <= 5.8; y += 0.1) g.lineTo(half(y), -y);
-      for (y = 5.8; y >= 0.25; y -= 0.1) g.lineTo(-half(y), -y);
-      g.closePath();
-      g.fillStyle = "#1f3b1c"; g.fill();
-      g.save(); g.clip();
-      for (var k = 0; k < 1400; k++) {
-        var yy = 0.25 + r() * 5.55, hw = half(yy), xx = (r() * 2 - 1) * hw;
-        var light = clamp01(0.5 + 0.5 * (xx / (hw + 0.01)) + (r() - 0.5) * 0.5);   // lit from the right
-        g.fillStyle = rgba(mix([22, 48, 22], [118, 156, 72], light), 0.9);
-        g.beginPath(); g.ellipse(xx, -yy, 0.09, 0.05, -0.6 + r() * 1.2, 0, 6.2832); g.fill();
+      for (var j = 0; j < L.length; j += 5) {
+        var x = L[j], y = L[j + 1], c = Math.cos(L[j + 2]), s = Math.sin(L[j + 2]), h = L[j + 3] / 2, w = L[j + 4];
+        g.moveTo(x - c * h, y - s * h);
+        g.lineTo(x - s * w, y + c * w);
+        g.lineTo(x + c * h, y + s * h);
+        g.lineTo(x + s * w, y - c * w);
+        g.closePath();
       }
-      g.restore();
-    });
+      g.fill();
+    }
   }
 
-  function makePalm() {
-    return sheet(4.6, 7.8, 70, function (g) {
-      var r = rng(19);
-      // trunk: a gentle curve, ringed
-      var tx = 0.55, ty = -6.6;
-      for (var t = 0; t <= 1; t += 0.02) {
-        var x = 2 * (1 - t) * t * 0.05 + t * t * tx, y = t * ty;
-        var w = lerp(0.17, 0.11, t);
-        g.fillStyle = grad(g, x - w, x + w, [[0, "#5a3f26"], [0.6, "#a8845a"], [1, "#4e3622"]]);
-        g.beginPath(); g.ellipse(x, y, w, 0.09, 0, 0, 6.2832); g.fill();
-        g.strokeStyle = "rgba(60,40,22,.55)"; g.lineWidth = 0.02;
-        g.beginPath(); g.ellipse(x, y - 0.03, w * 0.95, 0.05, 0, 0.2, 2.9); g.stroke();
-      }
-      // fronds: an arching spine with leaflets either side
-      var n = 11;
-      for (var f = 0; f < n; f++) {
-        var ang = -Math.PI + (f + 0.5) / n * Math.PI + (r() - 0.5) * 0.25;
-        var len = 1.9 + r() * 0.6, droop = 0.9 + r() * 0.5;
-        var ex = tx + Math.cos(ang) * len, ey = ty + Math.sin(ang) * len * 0.55 + droop;
-        var mx = tx + Math.cos(ang) * len * 0.5, my = ty + Math.sin(ang) * len * 0.6 - 0.25;
-        var shade = 0.3 + 0.7 * clamp01(0.5 + Math.cos(ang) * 0.6);
-        for (var s = 0.06; s <= 1; s += 0.035) {
-          var px = (1 - s) * (1 - s) * tx + 2 * (1 - s) * s * mx + s * s * ex;
-          var py = (1 - s) * (1 - s) * ty + 2 * (1 - s) * s * my + s * s * ey;
-          var dx = 2 * (1 - s) * (mx - tx) + 2 * s * (ex - mx), dy = 2 * (1 - s) * (my - ty) + 2 * s * (ey - my);
-          var dl = Math.sqrt(dx * dx + dy * dy) || 1; dx /= dl; dy /= dl;
-          var ll = 0.55 * Math.sin(Math.PI * Math.min(1, s * 1.1)) + 0.08;
-          g.strokeStyle = rgba(mix([30, 66, 24], [130, 170, 66], shade * (0.7 + r() * 0.3)), 0.95);
-          g.lineWidth = 0.035;
-          g.beginPath();
-          g.moveTo(px, py); g.lineTo(px + (-dy * 0.8 + dx * 0.6) * ll, py + (dx * 0.8 + dy * 0.6) * ll + 0.12 * ll);
-          g.moveTo(px, py); g.lineTo(px + (dy * 0.8 + dx * 0.6) * ll, py + (-dx * 0.8 + dy * 0.6) * ll + 0.12 * ll);
-          g.stroke();
+  function dot(nx, ny, nz) {
+    var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    return (nx * SUN[0] + ny * SUN[1] + nz * SUN[2]) / l;
+  }
+
+  // a limb of bark between two points (y up), lit on whichever side faces the sun
+  var BARK = ["#2b211a", "#5a4a3c", "#8d7a64", "#a8957c"];
+  function limb(g, x0, y0, x1, y1, w0, w1) {
+    var dx = x1 - x0, dy = y1 - y0, l = Math.sqrt(dx * dx + dy * dy) || 1;
+    var px = -dy / l, py = dx / l, flip = px > 0;
+    if (flip) { px = -px; py = -py; }              // (px, py) points to the shaded side
+    var gr = g.createLinearGradient(x0 + px * w0 / 2, -(y0 + py * w0 / 2), x0 - px * w0 / 2, -(y0 - py * w0 / 2));
+    gr.addColorStop(0, BARK[0]); gr.addColorStop(0.45, BARK[1]); gr.addColorStop(0.8, BARK[2]); gr.addColorStop(1, BARK[1]);
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(x0 + px * w0 / 2, -(y0 + py * w0 / 2));
+    g.lineTo(x1 + px * w1 / 2, -(y1 + py * w1 / 2));
+    g.arc(x1, -y1, w1 / 2, Math.atan2(-py, px), Math.atan2(py, -px), flip);    // round over the far end
+    g.lineTo(x0 - px * w0 / 2, -(y0 - py * w0 / 2));
+    g.closePath();
+    g.fill();
+  }
+
+  /* the clumps of a crown: lumps of foliage on the surfaces of a few big rounded lobes, which together fill
+     an ellipsoid (rx, ry, rz) around (0, cy), flatter underneath */
+  function crown(r, o) {
+    var lobes = [{ x: 0, y: o.cy + 0.08 * o.ry, z: 0.1 * o.rz, r: Math.min(o.rx, o.ry) * 0.74 }];
+    for (var i = 0; i < o.lobes; i++) {
+      var a = (i + 0.2 + r() * 0.6) / o.lobes * 6.2832;
+      var lr = o.lobeR * (0.78 + 0.44 * r());
+      var sy = Math.sin(a);
+      if (sy < 0) sy *= o.flat;
+      lobes.push({
+        x: Math.cos(a) * Math.max(0.1, o.rx - lr) * (0.82 + 0.18 * r()),
+        y: o.cy + sy * Math.max(0.1, o.ry - lr) * (0.82 + 0.18 * r()),
+        z: (r() - 0.35) * o.rz * 0.7,
+        r: lr
+      });
+    }
+    var list = [];
+    lobes.forEach(function (L) {
+      var m = Math.round(6.2832 * L.r * L.r * o.cdens);
+      for (var k = 0; k < m; k++) {
+        var u = r() * 2 - 1, ph = r() * 6.2832, s = Math.sqrt(1 - u * u);
+        var dx = s * Math.cos(ph), dy = u, dz = s * Math.sin(ph);
+        if (dz < -0.25 && r() < 0.7) continue;                   // the far side is mostly hidden anyway
+        var rr = L.r * (0.7 + 0.25 * r());
+        var x = L.x + dx * rr, y = L.y + dy * rr, z = L.z + dz * rr;
+        var buried = false;
+        for (var q = 0; q < lobes.length && !buried; q++) {
+          var M2 = lobes[q];
+          if (M2 === L) continue;
+          var ex = x - M2.x, ey = y - M2.y, ez = z - M2.z;
+          buried = ex * ex + ey * ey + ez * ez < M2.r * M2.r * 0.6;
         }
-        g.strokeStyle = "rgba(70,90,30,.9)"; g.lineWidth = 0.03;
-        g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo(mx, my, ex, ey); g.stroke();
+        if (buried) continue;
+        // the crown's own roundness and the lobe's, together
+        var cx = x / (o.rx * o.rx), cy = (y - o.cy) / (o.ry * o.ry), cz = z / (o.rz * o.rz);
+        var cl = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+        var nx = 0.65 * cx / cl + 0.35 * dx, ny = 0.65 * cy / cl + 0.35 * dy, nz = 0.65 * cz / cl + 0.35 * dz;
+        var out = Math.sqrt(x * x / (o.rx * o.rx) + (y - o.cy) * (y - o.cy) / (o.ry * o.ry) + z * z / (o.rz * o.rz));
+        var ao = (0.42 + 0.58 * Math.pow(clamp01((out - 0.4) / 0.6), 0.8)) *
+          (0.62 + 0.38 * clamp01((y - (o.cy - o.ry)) / (1.3 * o.ry))) * (z < 0 ? 0.86 : 1);
+        list.push({
+          x: x, y: y, z: z, r: o.clump * (0.7 + 0.6 * r()), nx: nx, ny: ny, nz: nz, ao: ao,
+          fl: o.flowers ? o.flowers * smooth((ny + 0.15) / 0.8) * (r() < 0.75 ? 1 : 0.2) : 0
+        });
       }
-      g.fillStyle = "#6b4a22";
-      for (var cn = 0; cn < 4; cn++) { g.beginPath(); g.arc(tx + (cn - 1.5) * 0.12, ty + 0.18 + (cn % 2) * 0.06, 0.08, 0, 6.2832); g.fill(); }
+    });
+    list.sort(function (a, b) { return a.z - b.z; });
+    list.lobes = lobes;
+    return list;
+  }
+
+  // draw clumps: a shadowed heart, then leaves (and flowers) shaded leaf by leaf
+  function foliage(g, r, list, o) {
+    list.forEach(function (c) {
+      var lb = bins(), fb = o.fcols ? bins() : null;
+      var p1 = r() * 6.28, p2 = r() * 6.28;
+      g.fillStyle = o.cols[binOf(c.ao * (0.12 + 0.3 * Math.max(0, dot(c.nx, c.ny, c.nz))))];
+      g.beginPath();
+      g.arc(c.x, -c.y, c.r * 0.56, 0, 6.2832);
+      g.moveTo(c.x + c.r * 0.6, -c.y - c.r * 0.12);
+      g.arc(c.x + c.r * 0.2, -c.y - c.r * 0.12, c.r * 0.4, 0, 6.2832);
+      g.fill();
+      var count = Math.round(c.r * c.r * o.density);
+      for (var k = 0; k < count; k++) {
+        var a = r() * 6.2832;
+        var edge = 1 + 0.2 * Math.sin(3 * a + p1) + 0.12 * Math.sin(5 * a + p2);   // a ragged clump, not a ball
+        var d = Math.sqrt(r()) * edge;
+        var sx = Math.cos(a) * d, sy = Math.sin(a) * d, sz = Math.sqrt(Math.max(0, 1 - d * d));
+        var dif = Math.max(0, dot(0.4 * sx + 0.6 * c.nx, 0.4 * sy + 0.6 * c.ny, 0.4 * sz + 0.6 * c.nz));
+        var sky = 0.5 + 0.5 * (0.4 * sy + 0.6 * c.ny);
+        var s = c.ao * (0.06 + 0.92 * dif + 0.16 * sky) * (0.82 + 0.18 * sz) + (r() - 0.5) * 0.16;
+        // flowers gather on the sunny top of a clump
+        var flower = fb && sy > -0.35 && r() < c.fl * (0.35 + 0.65 * dif);
+        var len = (flower ? o.leaf * 1.05 : o.leaf) * (0.7 + 0.6 * r());
+        // leaves point outwards from the clump, more or less (a feathery edge)
+        var ang = -a + (r() - 0.5) * 1.4;
+        (flower ? fb : lb)[binOf(s)].push(c.x + sx * c.r, -(c.y + sy * c.r), ang, len, len * (flower ? 0.42 : 0.22));
+      }
+      drawLeaves(g, lb, o.cols);
+      if (fb) drawLeaves(g, fb, o.fcols);
     });
   }
 
-  function makeTree(seed) {
-    return sheet(5.6, 6.4, 46, function (g) {
-      var r = rng(seed);
-      g.fillStyle = "#4a3422";
-      g.beginPath(); g.moveTo(-0.22, 0); g.lineTo(0.22, 0); g.lineTo(0.12, -2.6); g.lineTo(-0.12, -2.6); g.closePath(); g.fill();
-      for (var k = 0; k < 140; k++) {
-        var a = r() * 6.2832, d = Math.sqrt(r());
-        var x = Math.cos(a) * d * 2.3, y = -3.9 + Math.sin(a) * d * 1.9;
-        var light = clamp01(0.45 + 0.35 * (x / 2.3) - 0.3 * ((y + 3.9) / 1.9) + (r() - 0.5) * 0.4);
-        g.fillStyle = rgba(mix([30, 62, 26], [126, 164, 74], light));
-        g.beginPath(); g.arc(x, y, 0.35 + r() * 0.35, 0, 6.2832); g.fill();
+  // the shade deep inside a crown, so a gap between clumps shows leaves in shadow, not the sky
+  function masses(g, list, o) {
+    list.lobes.slice().sort(function (p, q) { return p.z - q.z; }).forEach(function (L) {
+      g.fillStyle = o.cols[binOf((o.mass || 0.1) + 0.12 * clamp01((L.y - o.cy + o.ry) / (2 * o.ry)))];
+      g.beginPath(); g.arc(L.x, -L.y, L.r * 0.8, 0, 6.2832); g.fill();
+    });
+  }
+
+  var TREES = [
+    { // a mango tree: dense, dark and round
+      seed: 3, trunk: 2.0, tw: 0.36, lean: 0.12, limbs: 4, reach: 2.2,
+      cy: 4.35, rx: 2.75, ry: 2.35, rz: 2.4, lobes: 8, lobeR: 1.25, flat: 0.55, clump: 0.5, cdens: 2.6,
+      leaf: 0.17, density: 210,
+      cols: ramp([[12, 28, 18], [26, 52, 30], [48, 86, 40], [88, 124, 52], [142, 162, 80], [196, 198, 122]])
+    },
+    { // a neem: taller, lighter and finer leaved
+      seed: 11, trunk: 2.4, tw: 0.3, lean: -0.1, limbs: 3, reach: 2.6,
+      cy: 5.0, rx: 2.25, ry: 2.6, rz: 2.0, lobes: 8, lobeR: 1.1, flat: 0.7, clump: 0.44, cdens: 3.0,
+      leaf: 0.12, density: 320,
+      cols: ramp([[16, 34, 16], [34, 64, 26], [64, 100, 38], [112, 146, 56], [170, 186, 92], [214, 212, 140]])
+    },
+    { // a gulmohar in flower: a wide umbrella, flame-red over fine green
+      seed: 23, trunk: 2.3, tw: 0.32, lean: 0.06, limbs: 5, reach: 2.6,
+      cy: 4.75, rx: 3.5, ry: 1.65, rz: 2.8, lobes: 10, lobeR: 1.0, flat: 0.4, clump: 0.46, cdens: 2.8,
+      leaf: 0.11, density: 300, flowers: 0.85,
+      cols: ramp([[18, 34, 16], [40, 70, 28], [76, 110, 40], [124, 154, 60], [178, 190, 98], [220, 218, 150]]),
+      fcols: ramp([[86, 12, 10], [146, 26, 16], [200, 52, 24], [234, 96, 38], [250, 146, 66], [255, 200, 124]])
+    }
+  ];
+
+  // the sheet a crown needs (clumps reach past their lobes by up to a third of their size)
+  function bounds(list) {
+    var w = 0, h = 0;
+    list.forEach(function (c) { w = Math.max(w, Math.abs(c.x) + c.r * 1.36); h = Math.max(h, c.y + c.r * 1.36); });
+    return { w: 2 * w + 0.1, h: h + 0.1 };
+  }
+
+  function makeTree(o) {
+    var r = rng(o.seed);
+    var list = crown(r, o), b = bounds(list);
+    return sheet(b.w, b.h, 84, function (g) {
+      masses(g, list, o);
+      var back = list.filter(function (c) { return c.z < 0; }), fore = list.filter(function (c) { return c.z >= 0; });
+      foliage(g, r, back, o);
+      // the trunk, with a flare at its roots, forking into limbs that reach up into the crown
+      var tx = o.lean, ty = o.trunk;
+      limb(g, 0, 0, tx, ty, o.tw, o.tw * 0.72);
+      g.fillStyle = BARK[0];
+      g.beginPath(); g.moveTo(-o.tw * 0.95, 0); g.quadraticCurveTo(-o.tw * 0.45, -0.1, -o.tw * 0.4, -0.45);
+      g.lineTo(o.tw * 0.4, -0.45); g.quadraticCurveTo(o.tw * 0.45, -0.1, o.tw * 0.95, 0); g.closePath(); g.fill();
+      limb(g, 0, 0, tx * 0.2, 0.5, o.tw * 1.25, o.tw * 0.95);
+      for (var i = 0; i < o.limbs; i++) {
+        var u = (i + 0.5) / o.limbs * 2 - 1;
+        // each limb ends well inside the crown, so no bare wood shows past the leaves
+        var ex = u * o.rx * 0.62 + (r() - 0.5) * 0.3, ey = o.cy - o.ry * 0.15 + (1 - Math.abs(u)) * o.ry * 0.45;
+        var mx = lerp(tx, ex, 0.45) + u * 0.25, my = lerp(ty, ey, 0.35);
+        limb(g, tx, ty, mx, my, o.tw * 0.52, o.tw * 0.34);
+        limb(g, mx, my, ex, ey, o.tw * 0.34, o.tw * 0.12);
+        for (var t = 0; t < 2; t++) {
+          var bx = lerp(mx, ex, 0.35 + 0.3 * r()), by = lerp(my, ey, 0.35 + 0.3 * r());
+          var a3 = Math.atan2(ex - mx, ey - my) + (t ? 0.6 : -0.6), l3 = 0.5 + 0.4 * r();
+          limb(g, bx, by, bx + Math.sin(a3) * l3, by + Math.cos(a3) * l3, o.tw * 0.14, o.tw * 0.05);
+        }
+      }
+      foliage(g, r, fore, o);
+    });
+  }
+
+  // an Italian cypress, as along a Mughal garden walk: a tall dark flame of tufted foliage
+  function makeCypress() {
+    var Ht = 6.2, RMAX = 0.54;
+    var cols = ramp([[8, 22, 16], [18, 40, 26], [34, 64, 36], [62, 96, 46], [108, 134, 64], [160, 170, 96]]);
+    return sheet(1.5, 6.5, 150, function (g) {
+      var r = rng(77);
+      function R(y) {
+        var t = clamp01((y - 0.2) / (Ht - 0.2));
+        var b = t < 0.2 ? 0.6 + 0.4 * smooth(t / 0.2) : Math.pow(Math.max(0, 1 - Math.pow((t - 0.2) / 0.8, 1.8)), 0.8);
+        return RMAX * b * (1 + 0.07 * Math.sin(y * 4.1 + 1.3) + 0.05 * Math.sin(y * 9.7 + 0.4));
+      }
+      limb(g, 0, 0, 0, 0.7, 0.16, 0.12);
+      // the dark heart of the tree
+      g.fillStyle = cols[1];
+      g.beginPath();
+      g.moveTo(0, -0.22);
+      var y;
+      for (y = 0.22; y <= Ht; y += 0.05) g.lineTo(R(y) * 0.92, -y);
+      for (y = Ht; y >= 0.22; y -= 0.05) g.lineTo(-R(y) * 0.92, -y);
+      g.closePath();
+      g.fill();
+      var b = bins();
+      for (var k = 0; k < 1500; k++) {
+        y = 0.24 + r() * (Ht - 0.24);
+        var ry = R(y);
+        if (r() > ry / RMAX + 0.08) continue;                 // as many tufts as the girth there needs
+        var th = (r() * 2 - 1) * 1.62;
+        var nx = Math.sin(th), nz = Math.cos(th);
+        var slope = (R(y + 0.05) - R(y - 0.05)) / 0.1;
+        var ny = 0.15 - slope * 0.8;
+        var x = nx * ry + (r() - 0.5) * 0.05;
+        var deep = Math.pow(r(), 0.6);                         // some tufts sit back in the crevices
+        var ao = (0.5 + 0.5 * deep) * (0.82 + 0.18 * clamp01(y / Ht)) * (0.75 + 0.25 * Math.max(0, nz));
+        for (var s = 0; s < 4; s++) {
+          var ox = (r() - 0.5) * 0.14, oy = (r() - 0.5) * 0.16;
+          var dif = Math.max(0, dot(nx + ox * 3, ny + oy * 3, nz));
+          var sh = ao * (0.08 + 0.78 * dif + 0.14 * (0.5 + 0.5 * ny)) + (r() - 0.5) * 0.14;
+          var len = 0.13 + r() * 0.09;
+          b[binOf(sh)].push(x + ox, -(y + oy), -Math.PI / 2 + (r() - 0.5) * 0.9 + nx * 0.25, len, len * 0.2);
+        }
+      }
+      drawLeaves(g, b, cols);
+    });
+  }
+
+  // a coconut palm: a ringed, leaning trunk and a crown of arching fronds whose leaflets hang down in a V
+  function makePalm() {
+    var cols = ramp([[14, 34, 16], [30, 64, 24], [58, 98, 36], [104, 138, 50], [158, 172, 78], [206, 206, 122]]);
+    var dead = ramp([[52, 40, 22], [96, 74, 40], [150, 122, 70], [196, 170, 108]]);
+    return sheet(7.6, 8.8, 78, function (g) {
+      var r = rng(19);
+      var tx = 0.62, ty = 6.8;
+      // the trunk: a gentle curve, tapering, banded with old leaf scars
+      var prev = null;
+      for (var t = 0; t <= 1.0001; t += 0.04) {
+        var x = 2 * (1 - t) * t * 0.02 + t * t * tx, y = t * ty;
+        if (prev) limb(g, prev[0], prev[1], x, y, lerp(0.34, 0.22, t - 0.04), lerp(0.34, 0.22, t));
+        prev = [x, y];
+      }
+      g.lineCap = "round";
+      for (t = 0.03; t < 0.97; t += 0.017) {
+        var x2 = 2 * (1 - t) * t * 0.02 + t * t * tx, y2 = t * ty, w2 = lerp(0.34, 0.22, t) / 2;
+        g.strokeStyle = "rgba(40,30,20," + (0.3 + 0.25 * r()).toFixed(2) + ")";
+        g.lineWidth = 0.014 + r() * 0.01;
+        g.beginPath(); g.ellipse(x2, -y2, w2 * 0.98, 0.035, 0, 0.15, 3.0); g.stroke();
+      }
+      // fronds, the far ones first: young ones arching up, older ones drooping, the oldest hanging brown
+      var fronds = [];
+      for (var f = 0; f < 24; f++) {
+        var age = r();
+        fronds.push({
+          phi: f / 24 * 6.2832 + (r() - 0.5) * 0.3,
+          elev: lerp(1.05, -0.45, age), len: 2.0 + r() * 0.7, droop: lerp(0.2, 0.85, age), age: age, cols: cols
+        });
+      }
+      [0.4, 2.5, 4.3].forEach(function (phi) {
+        fronds.push({ phi: phi, elev: -1.0, len: 1.7 + r() * 0.3, droop: 0.35, age: 1, cols: dead });
+      });
+      fronds.sort(function (a, b) { return Math.sin(a.phi) - Math.sin(b.phi) || (a.cols === dead ? -1 : 1); });
+      fronds.forEach(function (fr) {
+        var cp = Math.cos(fr.phi), sp = Math.sin(fr.phi);
+        var ao = (0.55 + 0.45 * (0.5 + 0.5 * sp)) * (fr.age > 0.8 ? 0.82 : 1);
+        var lb = bins(), spine = [];
+        for (var s = 0; s <= 1.0001; s += 0.025) {
+          var h = fr.len * s * Math.cos(fr.elev), up = fr.len * s * Math.sin(fr.elev) - fr.droop * fr.len * s * s;
+          var X = tx + h * cp, Y = ty + up;
+          spine.push(X, Y);
+          if (s < 0.06) continue;
+          // the frond's direction here, and its sideways
+          var dh = fr.len * Math.cos(fr.elev), du = fr.len * Math.sin(fr.elev) - 2 * fr.droop * fr.len * s;
+          var Tx = dh * cp, Ty = du, Tz = dh * sp, Tl = Math.sqrt(Tx * Tx + Ty * Ty + Tz * Tz) || 1;
+          Tx /= Tl; Ty /= Tl; Tz /= Tl;
+          var ll = (0.78 * Math.pow(Math.sin(Math.PI * Math.min(1, s * 1.04)), 0.7) + 0.06) * fr.len / 2.8;
+          var hang = fr.cols === dead ? 1.25 : 0.75 + 0.35 * fr.age;
+          for (var sd = -1; sd <= 1; sd += 2) {
+            var Dx = sd * -sp * Math.cos(hang) + Tx * 0.45, Dy = -Math.sin(hang) + Ty * 0.45, Dz = sd * cp * Math.cos(hang) + Tz * 0.45;
+            var Dl = Math.sqrt(Dx * Dx + Dy * Dy + Dz * Dz) || 1;
+            Dx /= Dl; Dy /= Dl; Dz /= Dl;
+            // the leaflet's face: across the frond and the leaflet
+            var Nx = Ty * Dz - Tz * Dy, Ny = Tz * Dx - Tx * Dz, Nz = Tx * Dy - Ty * Dx;
+            if (Ny < 0) { Nx = -Nx; Ny = -Ny; Nz = -Nz; }
+            var dif = dot(Nx, Ny, Nz);
+            var sh = ao * (0.12 + 0.72 * Math.abs(dif) * (dif > 0 ? 1 : 0.65) + 0.16 * Ny) * (0.7 + 0.3 * smooth(s / 0.35)) + (r() - 0.5) * 0.12;
+            var len = ll * (0.85 + 0.3 * r());
+            var ex = Dx * len, ey = Dy * len;
+            var sl = Math.sqrt(ex * ex + ey * ey);
+            if (sl < 0.02) continue;
+            lb[binOf(sh)].push(X + ex / 2, -(Y + ey / 2), Math.atan2(-ey, ex), sl, 0.022 + 0.012 * (1 - s));
+          }
+        }
+        // the midrib
+        g.strokeStyle = fr.cols === dead ? "#6e5634" : rgba(mix([60, 76, 30], [150, 156, 80], ao * 0.8));
+        g.lineWidth = 0.035;
+        g.beginPath();
+        for (var j = 0; j < spine.length; j += 2) { if (j) g.lineTo(spine[j], -spine[j + 1]); else g.moveTo(spine[j], -spine[j + 1]); }
+        g.stroke();
+        drawLeaves(g, lb, fr.cols);
+      });
+      // a cluster of coconuts under the crown
+      for (var cn = 0; cn < 6; cn++) {
+        var cx = tx + (cn - 2.5) * 0.11 + (r() - 0.5) * 0.04, cy = ty - 0.12 - (cn % 2) * 0.1 - r() * 0.05;
+        var nut = g.createRadialGradient(cx + 0.035, -cy - 0.04, 0.01, cx, -cy, 0.12);
+        nut.addColorStop(0, "#c9b04a"); nut.addColorStop(0.5, "#7d7a2a"); nut.addColorStop(1, "#38361a");
+        g.fillStyle = nut;
+        g.beginPath(); g.arc(cx, -cy, 0.11, 0, 6.2832); g.fill();
       }
     });
+  }
+
+  // a flowering shrub: a low dome of small leaves, bougainvillea flowers on its sunny side
+  function makeBush() {
+    var o = {
+      cy: 0.44, rx: 0.8, ry: 0.5, rz: 0.62, lobes: 10, lobeR: 0.33, flat: 0.55, clump: 0.17, cdens: 14,
+      leaf: 0.07, density: 2600, flowers: 0.7, mass: 0.26,
+      cols: ramp([[10, 26, 14], [24, 52, 24], [46, 84, 34], [84, 120, 48], [134, 160, 76], [180, 194, 116]]),
+      fcols: ramp([[78, 8, 38], [136, 18, 74], [192, 36, 108], [224, 78, 148], [244, 136, 188], [255, 192, 222]])
+    };
+    var r = rng(31);
+    var list = crown(r, o), b = bounds(list);
+    return sheet(b.w, b.h, 150, function (g) { masses(g, list, o); foliage(g, r, list, o); });
+  }
+
+  // a flower head: a darker body, a lit cap to the upper left, a fleck of light
+  function bloom(g, x, y, rad, c, dim) {
+    g.fillStyle = rgba([c[0] * 0.62 * dim, c[1] * 0.62 * dim, c[2] * 0.62 * dim]);
+    g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill();
+    g.fillStyle = rgba([Math.min(255, c[0] * dim), Math.min(255, c[1] * dim), Math.min(255, c[2] * dim)]);
+    g.beginPath(); g.arc(x - rad * 0.16, y - rad * 0.18, rad * 0.8, 0, 6.2832); g.fill();
+    g.fillStyle = rgba(mix(c, [255, 246, 200], 0.5).map(function (v) { return Math.min(255, v * dim); }), 0.8);
+    g.beginPath(); g.arc(x - rad * 0.38, y - rad * 0.42, rad * 0.3, 0, 6.2832); g.fill();
+  }
+
+  // the strings of marigolds (ladis) hung in every gate: long down both sides, short across the top, the
+  // corners rounded as if the curtain were drawn back, so the painting is seen through flowers with its
+  // edges tucked behind them, and a heap of flowers on the threshold hides where it meets the ground
+  function makeCurtain() {
+    var hw = FRAME_W / 2 + GATE_SIDE, H = FRAME_H + GATE_TOP, fw = FRAME_W / 2;
+    var r = rng(41);
+    var MARI = [[226, 108, 10], [244, 140, 18], [252, 172, 30], [255, 198, 48]];
+    var ROSE = [[176, 22, 52], [214, 52, 92], [236, 236, 222]];        // a red rose, a pink one, jasmine
+    var LEAF = [[46, 98, 40], [70, 128, 52]];
+    var inner = fw - 0.05, corner = 0.22, SP = 0.05, STEP = 0.038;
+    function shade(c, k) { return rgba([c[0] * k, c[1] * k, c[2] * k]); }
+    return sheet(2 * hw + 0.06, H + 0.04, 160, function (g) {
+      function flower(x, y, rad, c, dim) { bloom(g, x, y, rad, c, dim); }
+      function leaves(x, y, dim) {
+        [-1, 1].forEach(function (sd) {
+          g.save(); g.translate(x, y); g.rotate(sd * 0.75);
+          g.fillStyle = shade(LEAF[sd < 0 ? 0 : 1], dim);
+          g.beginPath(); g.ellipse(0, 0.034, 0.014, 0.036, 0, 0, 6.2832); g.fill();
+          g.restore();
+        });
+      }
+      function bell(x, y, dim) {
+        g.fillStyle = shade([150, 104, 30], dim);
+        g.beginPath(); g.moveTo(x - 0.012, y); g.lineTo(x + 0.012, y); g.lineTo(x + 0.02, y + 0.034); g.lineTo(x - 0.02, y + 0.034); g.closePath(); g.fill();
+        g.fillStyle = shade([226, 184, 84], dim); g.fillRect(x - 0.011, y + 0.002, 0.008, 0.028);
+      }
+      // where a string ends, measured up from the ground
+      function endOf(x, top) {
+        var ax = Math.abs(x);
+        if (ax >= inner) return 0.1;
+        var d = ax - (inner - corner);
+        return d > 0 ? top - corner + Math.sqrt(corner * corner - d * d) : top;
+      }
+      // strings of one colour hang side by side, orange and yellow by turns, now and then one of the two
+      // in blocks; darker in the shade of the pillars and towards the ground
+      var col = 0;
+      function string(x, dim, back) {
+        var top = FRAME_H - (back ? 0.0 : 0.012 + 0.03 * r());
+        var end = endOf(x, top), ph = r() * 6.28, blk = 3 + (r() * 4 | 0);
+        var kind = r() < 0.22 ? 2 : (col++ % 2), off = r() * STEP, leafAt = 6 + (r() * 10 | 0);
+        var shadeX = 0.72 + 0.28 * smooth((hw - Math.abs(x)) / 0.16);
+        var n = 0;
+        for (var y = H - 0.012 - off; y > end; y -= STEP, n++) {
+          var sx = x + 0.005 * Math.sin(y * 3.3 + ph);
+          var c, rad = 0.025 + 0.004 * r(), d = dim * shadeX * (0.8 + 0.2 * y / H) * (0.9 + 0.1 * r());
+          if (n === leafAt || (n > leafAt && (n - leafAt) % 21 === 0 && r() < 0.6)) { leaves(sx, -y, d); continue; }
+          if (r() < 0.04) c = ROSE[r() * 3 | 0];
+          else if (kind === 2) c = MARI[((n / blk) | 0) % 2 ? 2 + (r() < 0.5 ? 1 : 0) : (r() < 0.6 ? 0 : 1)];
+          else c = MARI[kind ? 2 + (r() < 0.35 ? 1 : 0) : (r() < 0.55 ? 0 : 1)];
+          flower(sx, -y, rad, c, d);
+        }
+        if (end > 0.5) bell(x + 0.005 * Math.sin(end * 3.3 + ph), -end - 0.01, dim);
+      }
+      var x;
+      // behind the strings, the shade they throw on the painting just inside the opening
+      var top0 = FRAME_H - 0.025;
+      g.save();
+      g.shadowColor = "rgba(40,20,4,0.6)"; g.shadowBlur = 0.1 * 160; g.shadowOffsetY = 0.03 * 160;
+      g.fillStyle = "rgb(70,34,8)";
+      g.beginPath();
+      g.rect(-hw, -H, 2 * hw, H);
+      g.moveTo(-inner, 0);
+      g.lineTo(-inner, -(top0 - corner));
+      g.arc(-inner + corner, -(top0 - corner), corner, Math.PI, 1.5 * Math.PI);
+      g.lineTo(inner - corner, -top0);
+      g.arc(inner - corner, -(top0 - corner), corner, 1.5 * Math.PI, 0);
+      g.lineTo(inner, 0);
+      g.closePath();
+      g.fill("evenodd");
+      g.restore();
+      // a row further back, darker, fills the gaps between the strings in front
+      for (x = -hw + 0.03 + SP / 2; x < hw - 0.03; x += SP) string(x + (r() - 0.5) * 0.008, 0.6, true);
+      for (x = -hw + 0.03; x <= hw - 0.03; x += SP) string(x + (r() - 0.5) * 0.008, 1, false);
+      // mango leaves along the lintel, as on a toran
+      for (x = -hw + 0.04; x < hw - 0.02; x += 0.07) {
+        g.save(); g.translate(x, -H + 0.004); g.rotate((r() - 0.5) * 0.3);
+        g.fillStyle = shade(LEAF[r() < 0.5 ? 0 : 1], 0.9 + 0.15 * r());
+        g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(0.03, 0.06, 0, 0.13); g.quadraticCurveTo(-0.03, 0.06, 0, 0); g.fill();
+        g.restore();
+      }
+      // the threshold: a marble sill heaped with flowers and petals
+      g.fillStyle = "#e7dcc6"; g.fillRect(-hw, -0.035, 2 * hw, 0.035);
+      g.fillStyle = "#c9b994"; g.fillRect(-hw, -0.004, 2 * hw, 0.004);
+      for (var row = 0; row < 3; row++) {
+        for (x = -hw + 0.02 + row * 0.012; x < hw - 0.01; x += 0.034 + 0.01 * r()) {
+          var c2 = r() < 0.16 ? ROSE[r() * 3 | 0] : MARI[r() * 4 | 0];
+          flower(x, -(0.03 + row * 0.022 + 0.008 * r()), 0.02 + 0.006 * r(), c2, 0.72 + 0.12 * row + 0.1 * r());
+        }
+      }
+    });
+  }
+
+  // a sprite at its own size and halved again and again, so a tree far down the road is drawn from a small,
+  // smooth copy instead of shimmering as its leaves are squeezed into a few pixels
+  function mipmap(s) {
+    var m = [s.img], c = s.img;
+    while (c.width > 32 && c.height > 32) {
+      var h = canvasOf(Math.round(c.width / 2), Math.round(c.height / 2)), hg = h.getContext("2d");
+      hg.imageSmoothingQuality = "high";
+      hg.drawImage(c, 0, 0, h.width, h.height);
+      m.push(h);
+      c = h;
+    }
+    s.mips = m;
+    return s;
+  }
+
+  // the soft shadow on the ground under a tree, a shrub or an urn
+  function makeShade() {
+    var c = canvasOf(128, 64), g = c.getContext("2d");
+    g.setTransform(2, 0, 0, 1, 0, 0);
+    var gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(14,24,8,.62)");
+    gr.addColorStop(0.45, "rgba(14,24,8,.42)");
+    gr.addColorStop(1, "rgba(14,24,8,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    return c;
   }
 
   function makeUrn() {
@@ -311,31 +724,37 @@
       g.bezierCurveTo(0.3, -0.46, 0.3, -0.66, 0.27, -0.7); g.lineTo(-0.27, -0.7);
       g.bezierCurveTo(-0.3, -0.66, -0.3, -0.46, -0.05, -0.42); g.closePath(); g.fill();
       g.fillStyle = "#c9a14a"; g.fillRect(-0.28, -0.72, 0.56, 0.035);
-      g.fillStyle = "#2f5a22";
-      g.beginPath(); g.ellipse(0, -0.74, 0.34, 0.2, 0, Math.PI, 0); g.fill();
-      for (var k = 0; k < 160; k++) {
-        var a = Math.PI + r() * Math.PI, d = Math.sqrt(r());
-        var x = Math.cos(a) * d * 0.33, y = -0.74 + Math.sin(a) * d * 0.21;
-        g.fillStyle = r() < 0.15 ? "#3f7a2c" : r() < 0.55 ? "#f39a1e" : r() < 0.7 ? "#e8607e" : "#ffc93a";
-        g.beginPath(); g.arc(x, y, 0.028 + r() * 0.02, 0, 6.2832); g.fill();
+      var LV = [[30, 66, 26], [46, 92, 36], [70, 122, 48]];
+      var FL = [[240, 130, 16], [244, 150, 24], [255, 196, 50], [228, 92, 124], [244, 150, 176], [190, 30, 60], [250, 244, 230]];
+      function leaf(x, y, ang, len, c) {
+        g.save(); g.translate(x, y); g.rotate(ang);
+        g.fillStyle = rgba(c);
+        g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.45, -len * 0.42, len, 0); g.quadraticCurveTo(len * 0.45, len * 0.42, 0, 0); g.fill();
+        g.restore();
       }
-    });
-  }
-
-  function makeBush() {
-    return sheet(1.4, 1.2, 120, function (g) {
-      var r = rng(31);
-      for (var k = 0; k < 120; k++) {
-        var a = Math.PI + r() * Math.PI, d = Math.sqrt(r());
-        var x = Math.cos(a) * d * 0.62, y = -0.05 + Math.sin(a) * d * 1.0;
-        g.fillStyle = rgba(mix([26, 60, 24], [96, 140, 60], clamp01(0.5 + x * 0.6 + (r() - 0.5) * 0.4)));
-        g.beginPath(); g.arc(x, y, 0.1 + r() * 0.1, 0, 6.2832); g.fill();
+      // trailing greenery over the rim
+      for (var t = 0; t < 26; t++) {
+        var tx = (r() * 2 - 1) * 0.27, tl = 0.05 + r() * 0.07;
+        for (var tk = 0; tk < 3; tk++) leaf(tx + (r() - 0.5) * 0.03, -0.72 + tk * tl * 0.5, 1.2 + (r() - 0.5) * 1.2, 0.06, LV[r() * 2 | 0]);
       }
-      for (var f = 0; f < 140; f++) {
-        var a2 = Math.PI + r() * Math.PI, d2 = Math.sqrt(r());
-        g.fillStyle = r() < 0.7 ? "#d2307a" : "#f06aa6";
-        g.beginPath(); g.arc(Math.cos(a2) * d2 * 0.58, -0.08 + Math.sin(a2) * d2 * 0.94, 0.04 + r() * 0.03, 0, 6.2832); g.fill();
+      g.fillStyle = "#1f3d18";
+      g.beginPath(); g.ellipse(0, -0.73, 0.33, 0.21, 0, Math.PI, 0); g.fill();
+      // the dome: points over a half-ellipsoid, far ones first, lit from the upper left and in front
+      var pts = [];
+      for (var k = 0; k < 520; k++) {
+        var u = r(), ph = r() * 6.2832, sq = Math.sqrt(1 - u * u);
+        var dx = sq * Math.cos(ph), dy = u, dz = sq * Math.sin(ph);
+        if (dz < -0.3) continue;
+        pts.push([dx, dy, dz, r()]);
       }
+      pts.sort(function (p, q) { return p[2] - q[2]; });
+      pts.forEach(function (p) {
+        var x = p[0] * 0.31, y = -0.73 - p[1] * 0.2 - 0.012;
+        var lgt = 0.62 + 0.5 * Math.max(0, -0.45 * p[0] + 0.7 * p[1] + 0.55 * p[2]);
+        lgt *= 0.75 + 0.25 * (p[2] + 1) / 2;
+        if (p[3] < 0.3) leaf(x, y, r() * 6.28, 0.05 + r() * 0.025, LV[r() * 3 | 0].map(function (v) { return v * lgt; }));
+        else bloom(g, x, y, 0.024 + r() * 0.014, FL[r() < 0.5 ? (r() * 3 | 0) : 3 + (r() * 4 | 0)], lgt);
+      });
     });
   }
 
@@ -473,9 +892,11 @@
 
     var floor = makeFloor();
     var S = {
-      lamp: makeLamp(), cypress: makeCypress(), palm: makePalm(), urn: makeUrn(), bush: makeBush(), chhatri: makeChhatri(),
-      trees: [makeTree(3), makeTree(11), makeTree(23)]
+      lamp: mipmap(makeLamp()), cypress: mipmap(makeCypress()), palm: mipmap(makePalm()), urn: mipmap(makeUrn()),
+      bush: mipmap(makeBush()), chhatri: mipmap(makeChhatri()), curtain: mipmap(makeCurtain()),
+      trees: TREES.map(function (o) { return mipmap(makeTree(o)); })
     };
+    var shade = makeShade();
     var glowWarm = makeGlow("rgba(255,246,214,1)", "rgba(255,196,110,A)");
     var glowBulb = makeGlow("rgba(255,252,236,1)", "rgba(255,214,140,A)");
     var glowStar = makeGlow("rgba(255,255,255,1)", "rgba(200,210,255,A)");
@@ -542,7 +963,8 @@
         things.push({ k: "sign", x: 2.02, z: zs, to: s + 1 });
       }
       for (var gi = 0; gi < n; gi++) {
-        things.push({ k: "gateurn", x: -1.55, z: zGate[gi] - 0.35, gate: gi }, { k: "gateurn", x: 1.55, z: zGate[gi] - 0.35, gate: gi });
+        var ux = FRAME_W / 2 + GATE_SIDE + 0.78;
+        things.push({ k: "gateurn", x: -ux, z: zGate[gi] - 0.35, gate: gi }, { k: "gateurn", x: ux, z: zGate[gi] - 0.35, gate: gi });
       }
       things.sort(function (a, b) { return a.z - b.z; });
     })();
@@ -686,8 +1108,20 @@
       var w = s.w * p.k * (scale || 1), h = s.h * p.k * (scale || 1);
       if (p.x + w / 2 < 0 || p.x - w / 2 > M.W || p.y - h > M.H || p.y < 0) return p;
       g.globalAlpha = alpha;
-      g.drawImage(s.img, p.x - w / 2, p.y - h, w, h);
+      var img = s.img;
+      if (s.mips) for (var l = 1; l < s.mips.length && s.mips[l].height >= h; l++) img = s.mips[l];
+      g.drawImage(img, p.x - w / 2, p.y - h, w, h);
       return p;
+    }
+
+    // a soft shadow on the ground, rw by rd metres across (falling a little to the left, away from the sun)
+    function shadow(g, v, X, Z, rw, rd, alpha) {
+      var p = proj(v, X - rw * 0.12, 0, Z);
+      if (!p) return;
+      var w = 2 * rw * p.k, h = 2 * rd * p.k * v.y / p.d;
+      if (w < 2 || p.x + w / 2 < 0 || p.x - w / 2 > M.W || p.y - h / 2 > M.H) return;
+      g.globalAlpha = alpha;
+      g.drawImage(shade, p.x - w / 2, p.y - h / 2, w, h);
     }
 
     function addGlow(img, x, y, size, a) {
@@ -746,6 +1180,7 @@
       var q;
       switch (t.k) {
         case "lamp":
+          shadow(g, v, rx + t.x, t.z, 0.22, 0.16, fa * 0.5);
           q = sprite(g, S.lamp, v, rx + t.x, t.z, 1, fa);
           if (q) {
             var ly = q.y - 2.97 * q.k;
@@ -764,12 +1199,31 @@
             lightString(g, v, r0 + sd * LAMP_X, 3.0, t.z0, r1 + sd * LAMP_X, 3.0, t.z1, 0.5, 10, light, fa);
           });
           break;
-        case "urn": sprite(g, S.urn, v, rx + t.x, t.z, 1, fa); break;
-        case "gateurn": sprite(g, S.urn, v, rx + t.x, t.z, 1.25, fa); break;
-        case "cypress": sprite(g, S.cypress, v, rx + t.x, t.z, 1, fa); break;
-        case "palm": sprite(g, S.palm, v, rx + t.x, t.z, 1, fa); break;
-        case "bush": sprite(g, S.bush, v, rx + t.x, t.z, 1, fa); break;
-        case "tree": sprite(g, S.trees[t.t], v, rx + t.x, t.z, 1, fa); break;
+        case "urn":
+          shadow(g, v, rx + t.x, t.z, 0.3, 0.22, fa * 0.6);
+          sprite(g, S.urn, v, rx + t.x, t.z, 1, fa);
+          break;
+        case "gateurn":
+          shadow(g, v, rx + t.x, t.z, 0.38, 0.28, fa * 0.6);
+          sprite(g, S.urn, v, rx + t.x, t.z, 1.25, fa);
+          break;
+        case "cypress":
+          shadow(g, v, rx + t.x, t.z, 0.62, 0.5, fa * 0.8);
+          sprite(g, S.cypress, v, rx + t.x, t.z, 1, fa);
+          break;
+        case "palm":
+          shadow(g, v, rx + t.x + 0.5, t.z, 1.5, 1.1, fa * 0.45);
+          sprite(g, S.palm, v, rx + t.x, t.z, 1, fa);
+          break;
+        case "bush":
+          shadow(g, v, rx + t.x, t.z, 0.85, 0.55, fa * 0.8);
+          sprite(g, S.bush, v, rx + t.x, t.z, 1, fa);
+          break;
+        case "tree":
+          var tr = S.trees[t.t];
+          shadow(g, v, rx + t.x, t.z, tr.w * 0.36, tr.w * 0.26, fa * 0.7);
+          sprite(g, tr, v, rx + t.x, t.z, 1, fa);
+          break;
         case "chhatri":
           q = sprite(g, S.chhatri, v, rx + t.x, t.z, 1, fa);
           break;
@@ -781,7 +1235,7 @@
     }
 
     /* the gate in front of each painting: marble pillars topped with chhatris, a lintel hung with marigolds
-       and a crown with the name of the place; its opening is exactly the painting's frame */
+       and a crown with the name of the place */
     var IV = "#f5eddf", IV_SH = "#d6c8ae", GOLD = "#c99a3e", GOLD_D = "#8f6420", WINE = "#6a1e2e";
 
     function drawGate(g, v, gi, alpha, light) {
@@ -789,7 +1243,9 @@
       var q = proj(v, roadX(z), 0, z);
       if (!q) return;
       var k = q.k, x0 = q.x, y0 = q.y;
-      var hw = FRAME_W / 2, H = FRAME_H;
+      // the opening is wider and taller than the painting, the gap hung with marigolds (on a phone standing
+      // at the gate, the pillars and lintel are just off the screen)
+      var hw = FRAME_W / 2 + GATE_SIDE, H = FRAME_H + GATE_TOP;
       var halfW = (hw + 0.62) * k;
       if (x0 + halfW < 0 || x0 - halfW > M.W || y0 - (H + 1.5) * k > M.H) return;
       g.save();
@@ -797,6 +1253,11 @@
       g.setTransform(k, 0, 0, k, x0, y0);
       var marble = g.createLinearGradient(-hw - 0.6, 0, hw + 0.6, 0);
       marble.addColorStop(0, IV_SH); marble.addColorStop(0.45, IV); marble.addColorStop(0.7, "#fffaf0"); marble.addColorStop(1, IV_SH);
+
+      // the marigold curtain in the opening, its tops behind the lintel and its sides behind the pillars
+      var cu = S.curtain, ci = cu.img, ch = cu.h * k;
+      for (var l = 1; l < cu.mips.length && cu.mips[l].height >= ch; l++) ci = cu.mips[l];
+      g.drawImage(ci, -cu.w / 2, -cu.h, cu.w, cu.h);
 
       // pillars
       [-1, 1].forEach(function (sd) {
@@ -860,7 +1321,7 @@
       }
 
       // the crown: an ogee arch with the name of the place
-      var cb2 = -(H + 0.28), cw = 0.86;
+      var cb2 = -(H + 0.28), cw = 1.0;
       g.fillStyle = marble;
       g.beginPath();
       g.moveTo(-cw, cb2);
@@ -1088,7 +1549,8 @@
       zGate: zGate,
       D0: function () { return M.D0; },
       fog: fog,
-      roadX: roadX
+      roadX: roadX,
+      sprites: S            // (for the preview's sprite sheet)
     };
   };
 })();
