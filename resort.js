@@ -70,6 +70,7 @@
   var TEX_PPM = 96, TEX_X = 14, TEX_Z = 6;
   var TS = TEX_PPM / 48;                  // the sizes below were drawn at 48 px per metre
   var FLOOR_LX = 5, FLOOR_LY = 8;         // how many times the floor is halved across and along, for far rows
+  var FLOOR_BLUR_FROM = 4, FLOOR_BLUR = 1.5;   // the far path starts going soft here (m), and how fast
 
   function makeFloor() {
     var W = TEX_X * 2 * TEX_PPM, H = TEX_Z * TEX_PPM;
@@ -1088,14 +1089,22 @@
         var dx = M.cx + (off - TEX_X) * k, dw = 2 * TEX_X * k;
         var u0 = Math.max(0, -dx / dw), u1 = Math.min(1, (W - dx) / dw);
         if (u1 <= u0) continue;
-        // across: the smallest copy still at least as fine as the screen, so it is never stretched (and the
-        // steps between copies do not show). Along: a level that grows smoothly with the distance, drawn as a
-        // mix of the two copies either side of it, so the path softens gradually rather than in bands
-        var lx = Math.max(0, Math.min(FLOOR_LX, Math.floor(Math.log(TEX_PPM / k) / Math.LN2)));
-        var fy = Math.max(lx, Math.min(FLOOR_LY, Math.log(TEX_PPM * dz / 1.1) / Math.LN2 - 0.5));
-        var ly = Math.floor(fy), a = fy - ly, zm = ((z % TEX_Z) + TEX_Z) % TEX_Z;
+        // which copy: across, one as fine as the screen; along, one as fine as the rows. Past FLOOR_BLUR_FROM
+        // metres both are made coarser by a blur that grows with the distance (a level more for every
+        // doubling, times FLOOR_BLUR), so the far path goes soft gradually. The levels are not whole numbers:
+        // each row is a mix of the four copies around them, so there is no step anywhere
+        var blur = d > FLOOR_BLUR_FROM ? FLOOR_BLUR * Math.log(d / FLOOR_BLUR_FROM) / Math.LN2 : 0;
+        var fy = Math.max(0, Math.min(FLOOR_LY, Math.log(TEX_PPM * dz / 1.1) / Math.LN2 - 0.5 + blur));
+        var ly = Math.floor(fy), ay = ly < FLOOR_LY ? fy - ly : 0;
+        var fx = Math.max(0, Math.min(ly, FLOOR_LX, Math.log(TEX_PPM / k) / Math.LN2 + blur));
+        var lx = Math.floor(fx), ax = fx - lx, zm = ((z % TEX_Z) + TEX_Z) % TEX_Z;
+        // (laid one over another with these opacities they add up to the bilinear mix)
         floorRow(g, floor[ly][lx], 1, zm, u0, u1, dx, dw, y, rh);
-        if (a > 0.004 && ly < FLOOR_LY) floorRow(g, floor[ly + 1][lx], a, zm, u0, u1, dx, dw, y, rh);
+        if (ax > 0.004) floorRow(g, floor[ly][lx + 1], ax, zm, u0, u1, dx, dw, y, rh);
+        if (ay > 0.004) {
+          floorRow(g, floor[ly + 1][lx], (1 - ax) * ay / (1 - ax * ay), zm, u0, u1, dx, dw, y, rh);
+          if (ax > 0.004) floorRow(g, floor[ly + 1][lx + 1], ax * ay, zm, u0, u1, dx, dw, y, rh);
+        }
       }
       g.globalAlpha = 1;
     }
