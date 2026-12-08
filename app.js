@@ -847,7 +847,7 @@
     music = new Audio();
     music.loop = true;
     music.preload = "none";
-    music.src = "audio/wedding-music.mp3";
+    music.src = "audio/wedding-music.mp3?v=2"; // (bump when the track changes, so phones drop the cached one)
     music.addEventListener("error", function () { music = null; });
     musicBtn = doc.createElement("button");
     musicBtn.type = "button";
