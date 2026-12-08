@@ -1,7 +1,12 @@
 /* Harsh & Aayushi · wedding invitation
-   1. the peacock doors, 2. one-scene-per-swipe navigation, 3. the scratch-to-reveal plaques.
-   Without JS (or if this file never arrives) the doors stay open, the plaques show their text and the
-   page scrolls normally; see styles.css and the inline fallback in index.html. */
+   1. the peacock doors, 2. the walk through the resort from one place to the next, 3. the scratch-to-reveal
+   plaques.
+   The walk: the story still scrolls the ordinary way, but the scenes stand in a world pinned to the screen
+   (drawn by resort.js) and the scroll position is where the guest is on the garden path between them, so the
+   walk goes as fast as the guest scrolls and stops wherever they stop. With reduced motion (or if resort.js
+   never arrives) the story is the plain one-scene-per-swipe page instead. Without JS (or if this file never
+   arrives) the doors stay open, the plaques show their text and the page scrolls normally; see styles.css
+   and the inline fallback in index.html. */
 (function () {
   "use strict";
 
@@ -13,9 +18,10 @@
   var scenes = [].slice.call(doc.querySelectorAll(".scene"));
   var railBtns = [].slice.call(doc.querySelectorAll(".rail button"));
   var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var query = location.search;
 
   // ?debug=1 outlines every line and fades the foils, ?debug=2 removes the foils, ?debug=3 does both
-  var debug = /[?&]debug=(\d)/.exec(location.search);
+  var debug = /[?&]debug=(\d)/.exec(query);
   var level = debug ? +debug[1] : 0;
   if (level & 1) root.classList.add("debug");
   if (level & 2) root.classList.add("debug-text");
@@ -27,11 +33,11 @@
     else resolve();
   });
 
-  var current = -1;
+  var current = -1;      // the scene the guest is at (-1: out on the road between two)
   var opened = false;
-  root.classList.add("journey");     // scenes stack up; the camera walks from one to the next (see journey.css)
 
-  function go(i) { travel(i); }
+  function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+  function smooth(x) { x = clamp01(x); return x * x * (3 - 2 * x); }
 
   /* ---------- scratch-to-reveal foils ---------- */
 
@@ -303,430 +309,495 @@
       anim.onfinish = (function (node) { return function () { node.remove(); }; })(p);
     }
   }
-
   /* ---------- scene activation, rail, pre-warming the next scene ---------- */
 
   function warm(i) {
     var s = scenes[i];
     if (!s || s.dataset.warm) return;
     s.dataset.warm = "1";
-    // lazy images in a scroll container only start once visible, so start them a scene early
+    // lazy images only start once on screen, so start them while the scene is still far down the road
     [].forEach.call(s.querySelectorAll('img[loading="lazy"]'), function (img) { img.loading = "eager"; });
     var el = s.querySelector(".foil");
     if (el) foils[i] = new Foil(el);
   }
 
-  var warmTimer;
+  // the scene the guest is at: its words rise in (-1: none, out on the road)
   function activate(i) {
-    if (i === current || i < 0) return;
+    if (i === current) return;
     current = i;
     scenes.forEach(function (s, n) { s.classList.toggle("is-active", n === i); });
+    if (i !== 1) root.classList.remove("show-hint");
+  }
+
+  // the rail marks the nearest place
+  var marked = -1;
+  function mark(i) {
+    if (i === marked) return;
+    marked = i;
     railBtns.forEach(function (b, n) {
       if (n === i) b.setAttribute("aria-current", "true");
       else b.removeAttribute("aria-current");
     });
-    if (i !== 1) root.classList.remove("show-hint");
   }
 
-  // fetch this scene and the next once the walk has arrived, not for every scene a long jump flies past
+  // fetch this scene and the next once the guest has arrived, not every scene a long walk passes
+  var warmTimer;
   function settleWarm(i) {
     clearTimeout(warmTimer);
     warm(i);
     warmTimer = setTimeout(function () { if (opened) warm(i + 1); }, 300);
   }
 
-  /* ---------- the journey: each swipe walks the camera on to the next spot in the resort ----------
-     The scenes are stacked. A walk between scenes a < b is one function of progress p (0 = at a,
-     1 = at b), so walking back is the same film run backwards and a finger can scrub it:
-       a zooms in towards its vanishing point v and fades, b grows into place from its own v,
-       the light of the destination blooms where they meet, and petals stream past the camera. */
+  function sceneIndex(id) {
+    for (var n = 0; n < scenes.length; n++) if (scenes[n].id === id) return n;
+    return -1;
+  }
 
-  // v: the point of the painting the camera walks towards (share of its width, height);
-  // glow: the light of the place (r g b); fx: petal colours; place: the signpost on the way there
-  var SPOTS = {
-    doors:      { v: [0.68, 0.15], glow: "255 226 160", fx: ["#f2a24f", "#ffd27a", "#fff1d6", "#e5728b"], place: "The Ganesha garden" },
-    invitation: { v: [0.513, 0.5], glow: "255 240 214", fx: ["#f7b9c6", "#f2a24f", "#fff1d6", "#ffd27a"], place: "The welcome pavilion" },
-    haldi:      { v: [0.45, 0.43], glow: "255 214 96",  fx: ["#ffc93c", "#f59e1b", "#ffe48a", "#fff3c4"], place: "The marigold courtyard" },
-    carnival:   { v: [0.5, 0.45],  glow: "255 178 150", fx: ["#f7b9c6", "#ffd27a", "#f4a6a0", "#fff1d6"], place: "The lantern garden" },
-    sangeet:    { v: [0.52, 0.45], glow: "196 160 255", fx: ["#c58cff", "#ff7fc8", "#ffd86b", "#8fd3ff"], place: "The starlit stage" },
-    vows:       { v: [0.5, 0.44],  glow: "255 196 160", fx: ["#f7b9c6", "#ffcf9e", "#ffd27a", "#fff1d6"], place: "The sunset mandap" },
-    baraat:     { v: [0.5, 0.36],  glow: "255 204 120", fx: ["#ffd27a", "#ff9f43", "#ff5e7a", "#fff1d6"], place: "The grand gateway" },
-    varmala:    { v: [0.5, 0.33],  glow: "255 222 170", fx: ["#d7263d", "#ff4d6d", "#fff1d6", "#ffd27a"], place: "The fireworks lawn" },
-    pheras:     { v: [0.5, 0.45],  glow: "255 164 92",  fx: ["#ff7b39", "#ffb347", "#d84e3b", "#ffe1a8"], place: "The sacred fire" },
-    venue:      { v: [0.5, 0.45],  glow: "255 206 190", fx: ["#f7b9c6", "#ffd9c7", "#ffd27a", "#fff1d6"], place: "Atharva Greens" }
+  /* ---------- the walk ----------
+     The story gets a tall empty track to scroll, and a world pinned to the screen in front of it: the sky and
+     the path on a canvas behind the paintings, the gates and whatever is nearer on a canvas in front. Each
+     painting stands in its own gate at the end of a stretch of road. The scroll position maps to a place on
+     the road: a short stretch of scroll at each stop where the guest stands still (so they can stop there
+     easily), and a walk between stops that sets off and arrives gently. */
+
+  // the gate's name and the signpost's "this way to" line, for each place
+  var PLACES = {
+    doors:      ["Atharva Greens", "The Ganesha garden"],
+    invitation: ["Welcome", "The welcome pavilion"],
+    haldi:      ["Haldi", "The marigold courtyard"],
+    carnival:   ["Carnival", "The lantern garden"],
+    sangeet:    ["Sangeet", "The starlit stage"],
+    vows:       ["Sacred Vows", "The sunset mandap"],
+    baraat:     ["Baraat", "The grand gateway"],
+    varmala:    ["Varmala", "The fireworks lawn"],
+    pheras:     ["Pheras", "The sacred fire"],
+    venue:      ["Blessings", "Atharva Greens Resort"]
   };
-  var spots = scenes.map(function (s) {
-    return SPOTS[s.id] || { v: [0.5, 0.45], glow: "255 236 200", fx: ["#f7b9c6", "#ffd27a"], place: "" };
-  });
-  var tune = /[?&]walk=(\d+)/.exec(location.search);
-  var WALK = reduce ? 520 : tune ? +tune[1] : 1750;     // ms for one walk
-  var T = null;                        // the walk in progress
-  var queuedTo = null;                 // where to walk next, asked for during a walk
 
-  function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
-  function smooth(x) { x = clamp01(x); return x * x * (3 - 2 * x); }
-  function easeInOut(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
-  function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
-  function bell(x, c, w) { var d = (x - c) / w; return Math.exp(-d * d); }
-  function frameOf(i) { return scenes[i].querySelector(".frame"); }
-  function base() { return T ? T.to : current; }
-
-  // the overlay: one canvas for the light and the petals, and the signpost
-  var fx = doc.createElement("div");
-  fx.className = "travel";
-  fx.setAttribute("aria-hidden", "true");
-  fx.innerHTML = '<canvas></canvas><p class="travel-sign"><span class="ts-eye"></span><span class="ts-place"></span></p>';
-  doc.body.appendChild(fx);
-  var canvas = fx.firstChild;
-  var cx = canvas.getContext("2d");
-  var sign = fx.lastChild;
-  var rail = doc.querySelector(".rail");
-  var bead = doc.createElement("i");
-  bead.className = "rail-bead";
-  if (rail) rail.appendChild(bead);
-  var fxScale = 1;
-
-  // the petals: fixed at start-up, so every frame of a walk is the same whichever way it is played
-  var parts = [];
-  (function () {
-    var seed = 20270122;
-    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
-    for (var k = 0; k < 96; k++) {
-      var spark = rnd() < 0.24;
-      parts.push({
-        th: rnd() * Math.PI * 2,         // direction from the vanishing point
-        r0: 0.02 + rnd() * 0.2,          // distance from it, far away
-        b: 0.03 + rnd() * 0.68,          // when it appears (progress)
-        len: 0.2 + rnd() * 0.2,          // how long it takes to fly past the camera
-        size: spark ? 0.006 + rnd() * 0.006 : 0.007 + rnd() * 0.01,
-        kind: spark ? "spark" : "petal",
-        col: Math.floor(rnd() * 4),
-        tilt: rnd() * Math.PI * 2,
-        spin: (rnd() - 0.5) * 9,
-        flip: 0.6 + rnd() * 1.6,
-        fall: spark ? -(0.3 + rnd()) : 0.4 + rnd()
-      });
-    }
-  })();
-
-  var sprites = {};
-  function rgba(hex, a) {
-    var n = parseInt(hex.slice(1), 16);
-    return "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
-  }
-  function sprite(kind, col) {
-    var key = kind + col;
-    if (sprites[key]) return sprites[key];
-    var c = doc.createElement("canvas");
-    var g = c.getContext("2d");
-    if (kind === "petal") {
-      // a rose petal: rounded at one end, pointed at the other, lit from above
-      c.width = 64; c.height = 40;
-      g.fillStyle = col;
-      g.beginPath();
-      g.moveTo(3, 21);
-      g.bezierCurveTo(12, 2, 44, -2, 61, 13);
-      g.bezierCurveTo(58, 31, 27, 41, 3, 21);
-      g.fill();
-      g.globalCompositeOperation = "source-atop";
-      var hl = g.createLinearGradient(0, 0, 0, 40);
-      hl.addColorStop(0, "rgba(255,255,255,.5)");
-      hl.addColorStop(0.55, "rgba(255,255,255,0)");
-      hl.addColorStop(1, "rgba(90,20,10,.22)");
-      g.fillStyle = hl;
-      g.fillRect(0, 0, 64, 40);
-      g.globalCompositeOperation = "source-over";
-      g.strokeStyle = "rgba(110,40,20,.2)";
-      g.lineWidth = 1.2;
-      g.beginPath();
-      g.moveTo(6, 21);
-      g.quadraticCurveTo(30, 19, 57, 15);
-      g.stroke();
-    } else {
-      // a spark: a soft glow with a four-point glint
-      c.width = c.height = 64;
-      var rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      rg.addColorStop(0, "rgba(255,255,246,1)");
-      rg.addColorStop(0.16, rgba(col, 0.95));
-      rg.addColorStop(0.42, rgba(col, 0.3));
-      rg.addColorStop(1, rgba(col, 0));
-      g.fillStyle = rg;
-      g.fillRect(0, 0, 64, 64);
-      g.fillStyle = "rgba(255,255,240,.9)";
-      g.beginPath();
-      g.moveTo(32, 5); g.lineTo(34, 30); g.lineTo(59, 32); g.lineTo(34, 34);
-      g.lineTo(32, 59); g.lineTo(30, 34); g.lineTo(5, 32); g.lineTo(30, 30);
-      g.closePath();
-      g.fill();
-    }
-    return (sprites[key] = c);
-  }
-
-  function sizeFx() {
-    fxScale = Math.min(window.devicePixelRatio || 1, 1.5);
-    var w = Math.round(innerWidth * fxScale), h = Math.round(innerHeight * fxScale);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  }
-
-  function drawFx(p, ox, oy) {
-    var w = canvas.width, h = canvas.height;
-    cx.setTransform(1, 0, 0, 1, 0, 0);
-    cx.globalAlpha = 1;
-    cx.clearRect(0, 0, w, h);
-    if (reduce || !T || p <= 0 || p >= 1) return;
-    var x0 = ox * fxScale, y0 = oy * fxScale, D = Math.sqrt(w * w + h * h);
-    // the walk narrows the view a little: darker edges, strongest mid-way
-    var rv = cx.createRadialGradient(x0, y0, D * 0.12, x0, y0, D * 0.62);
-    rv.addColorStop(0, "rgba(20,8,4,0)");
-    rv.addColorStop(1, "rgba(20,8,4,1)");
-    cx.globalAlpha = bell(p, 0.45, 0.28) * 0.5;
-    cx.fillStyle = rv;
-    cx.fillRect(0, 0, w, h);
-    // the light of the destination, blooming where the two vanishing points meet
-    var rad = D * (0.18 + 0.55 * smooth(p));
-    var rg = cx.createRadialGradient(x0, y0, 0, x0, y0, rad);
-    var c = T.glow;
-    rg.addColorStop(0, "rgba(255,252,242,1)");
-    rg.addColorStop(0.16, "rgba(" + c + ",.92)");
-    rg.addColorStop(0.42, "rgba(" + c + ",.42)");
-    rg.addColorStop(0.7, "rgba(" + c + ",.1)");
-    rg.addColorStop(1, "rgba(" + c + ",0)");
-    cx.globalAlpha = bell(p, 0.46, 0.13) * 0.95;
-    cx.fillStyle = rg;
-    cx.fillRect(0, 0, w, h);
-    // petals and sparks, flying out of the distance and past the camera
-    for (var k = 0; k < parts.length; k++) {
-      var q = parts[k];
-      var u = (p - q.b) / q.len;
-      if (u <= 0 || u >= 1) continue;
-      var z = 1 - 0.94 * u;                    // 1 far away, 0.06 at the camera
-      var r = q.r0 * D * 0.3 / z;
-      var x = x0 + Math.cos(q.th) * r;
-      var y = y0 + Math.sin(q.th) * r * 0.86 + q.fall * u * u * D * 0.05;
-      var s = q.size * D * 0.3 / z;
-      if (x < -s || x > w + s || y < -s || y > h + s) continue;
-      var pal = q.b < 0.42 ? T.palA : T.palB;
-      var img = sprite(q.kind, pal[q.col % pal.length]);
-      var ang = q.tilt + q.spin * u;
-      var sx = s / 32;
-      var sy = q.kind === "petal" ? sx * (0.3 + 0.7 * Math.abs(Math.cos(q.flip * u * 6.283))) : sx;
-      cx.globalAlpha = Math.min(1, u / 0.12) * Math.min(1, (1 - u) / 0.22);
-      cx.setTransform(Math.cos(ang) * sx, Math.sin(ang) * sx, -Math.sin(ang) * sy, Math.cos(ang) * sy, x, y);
-      cx.drawImage(img, -img.width / 2, -img.height / 2);
-    }
-    cx.setTransform(1, 0, 0, 1, 0, 0);
-    cx.globalAlpha = 1;
-  }
-
-  // where scene i's vanishing point sits on the screen, with its painting at rest
-  function vpoint(i) {
-    var f = frameOf(i);
-    return { x: f.offsetLeft + spots[i].v[0] * f.offsetWidth, y: f.offsetTop + spots[i].v[1] * f.offsetHeight };
-  }
-
-  function beadY(i) {
-    var b = railBtns[i];
-    return b ? b.offsetTop + b.offsetHeight / 2 : 0;
-  }
-
-  function begin(from, to) {
-    var a = Math.min(from, to), b = Math.max(from, to);
-    warm(to);
-    T = {
-      a: a, b: b, to: to, fwd: to > from, p: to > from ? 0 : 1,
-      sa: scenes[a], sb: scenes[b], fa: frameOf(a), fb: frameOf(b),
-      va: vpoint(a), vb: vpoint(b),
-      palA: spots[a].fx, palB: spots[b].fx,
-      glow: spots[to].glow.split(" ").join(","),
-      raf: 0
-    };
-    T.fa.style.transformOrigin = spots[a].v[0] * 100 + "% " + spots[a].v[1] * 100 + "%";
-    T.fb.style.transformOrigin = spots[b].v[0] * 100 + "% " + spots[b].v[1] * 100 + "%";
-    T.sa.classList.add("on", "t-a");
-    T.sb.classList.add("on", "t-b");
-    root.classList.add("travelling");
-    sign.firstChild.textContent = T.fwd ? "onward to" : "back to";
-    sign.lastChild.textContent = spots[to].place;
-    sizeFx();
-    setProgress(T.p);
-  }
-
-  function setProgress(p) {
-    T.p = p;
-    var k = smooth((p - 0.18) / 0.64);         // the camera turns from a's vanishing point to b's
-    var dx = T.vb.x - T.va.x, dy = T.vb.y - T.va.y;
-    var ox = T.va.x + dx * k, oy = T.va.y + dy * k;
-    var sA = 1, sB = 1, oA, oB = 1;
-    if (reduce) {
-      oA = 1 - smooth(p);
-      dx = dy = 0;
-    } else {
-      sA = 1 + 1.75 * Math.pow(clamp01(p / 0.8), 2.1);      // a: the camera walks in, faster and faster
-      oA = 1 - smooth((p - 0.3) / 0.26);                    // gone inside the burst of light
-      sB = 0.7 + 0.3 * easeOut(clamp01((p - 0.22) / 0.78)); // b: grows out of the distance and settles
-      oB = smooth((p - 0.3) / 0.28);
-    }
-    T.fa.style.transform = "translate(" + (-dx * k).toFixed(1) + "px," + (-dy * k).toFixed(1) + "px) scale(" + sA.toFixed(4) + ")";
-    T.fb.style.transform = "translate(" + (dx * (1 - k)).toFixed(1) + "px," + (dy * (1 - k)).toFixed(1) + "px) scale(" + sB.toFixed(4) + ")";
-    T.sa.style.opacity = oA.toFixed(3);
-    T.sb.style.opacity = oB.toFixed(3);
-    drawFx(p, ox, oy);
-    sign.style.opacity = (reduce ? 0 : bell(p, 0.5, 0.17)).toFixed(3);
-    sign.style.transform = "translate(-50%," + (oy + innerHeight * 0.1 + (0.5 - p) * 40).toFixed(1) + "px)";
-    var ya = beadY(T.a), yb = beadY(T.b);
-    bead.style.transform = "translateY(" + (ya + (yb - ya) * smooth(p)).toFixed(1) + "px)";
-    var dom = p >= 0.5 ? T.b : T.a;
-    if (dom !== current) activate(dom);
-  }
-
-  function run(target, dur, ease) {
-    T.from = T.p;
-    T.target = target;
-    T.t0 = performance.now();
-    T.dur = Math.max(1, dur);
-    T.ease = ease;
-    if (!T.raf) T.raf = requestAnimationFrame(tick);
-  }
-
-  function tick() {
-    T.raf = 0;
-    var k = clamp01((performance.now() - T.t0) / T.dur);
-    setProgress(T.from + (T.target - T.from) * T.ease(k));
-    if (k < 1) T.raf = requestAnimationFrame(tick);
-    else end();
-  }
-
-  function end() {
-    var dest = T.p >= 0.5 ? T.b : T.a;
-    [T.fa, T.fb].forEach(function (f) { f.style.transform = ""; f.style.transformOrigin = ""; });
-    [T.sa, T.sb].forEach(function (s) {
-      s.style.opacity = "";
-      s.classList.remove("t-a", "t-b");
-      if (s !== scenes[dest]) s.classList.remove("on");
+  function Walk() {
+    var n = scenes.length;
+    var back = doc.createElement("canvas");
+    var front = doc.createElement("canvas");
+    back.className = "world-back";
+    front.className = "world-front";
+    var lengths = [];               // metres of road after each place (the first walk, to the invitation, is shorter)
+    for (var i = 0; i < n - 1; i++) lengths.push(i === 0 ? 34 : 54);
+    var R = window.HAResort({
+      back: back,
+      front: front,
+      lengths: lengths,
+      venues: scenes.map(function (s) {
+        var p = PLACES[s.id] || [s.getAttribute("aria-label") || "", ""];
+        return { id: s.id, title: p[0], place: p[1] };
+      })
     });
-    root.classList.remove("travelling");
-    sign.style.opacity = 0;
-    T = null;
-    drawFx(0, 0, 0);
-    activate(dest);
-    bead.style.transform = "translateY(" + beadY(dest).toFixed(1) + "px)";
-    settleWarm(dest);
-    if (queuedTo !== null) {
-      var q = queuedTo;
-      queuedTo = null;
-      travel(q);
+
+    // the world, pinned to the screen while the story scrolls the track behind it
+    var world = doc.createElement("div");
+    world.className = "world";
+    world.setAttribute("aria-hidden", "false");
+    var track = doc.createElement("div");
+    track.className = "track";
+    track.setAttribute("aria-hidden", "true");
+    back.setAttribute("aria-hidden", "true");
+    front.setAttribute("aria-hidden", "true");
+    story.insertBefore(world, scenes[0]);
+    world.appendChild(back);
+    scenes.forEach(function (s) { world.appendChild(s); });
+    world.appendChild(front);
+    story.appendChild(track);
+    root.classList.add("journey");
+    var frames = scenes.map(function (s) { return s.querySelector(".frame"); });
+    // the world never scrolls itself (focus or find-in-page could try)
+    world.addEventListener("scroll", function () { world.scrollTop = 0; world.scrollLeft = 0; });
+
+    var hint = doc.querySelector(".hint");
+    if (hint) {
+      var ht = hint.querySelector(".hint-touch"), hm = hint.querySelector(".hint-mouse");
+      if (ht) ht.textContent = "Swipe up to walk";
+      if (hm) hm.textContent = "Scroll to walk";
     }
-  }
 
-  // hurry the walk in progress (another swipe arrived): finish it quickly, then take the next one
-  function hurry() {
-    if (T && !T.scrub) run(T.target, Math.abs(T.target - T.p) * WALK * 0.45, easeOut);
-  }
+    var rail = doc.querySelector(".rail");
+    var bead = doc.createElement("i");
+    bead.className = "rail-bead";
+    if (rail) rail.appendChild(bead);
 
-  function travel(to) {
-    to = Math.max(0, Math.min(scenes.length - 1, to));
-    if (T) {
-      if (to !== T.to) { queuedTo = to; hurry(); }
-      return;
-    }
-    if (to === current) return;
-    begin(current, to);
-    run(T.fwd ? 1 : 0, WALK, easeInOut);
-  }
+    var M = null;           // the screen, and the track laid out on it
+    var zArr = [];          // where the guest stands at each place (D0 in front of its gate)
+    var cam = { z: 0, target: 0, p: 0, speed: 0 };
+    var frozen = null;      // the screenshot hook holds one moment
+    var raf = 0, idleTimer = 0, lastT = 0;
+    var anim = null;        // a walk the page is taking on its own (the doors, the keyboard, the rail)
+    var TOP_SPEED = 34;     // metres a second
+    var here = -2, walking = false, settleTimer = 0, touching = false;
+    var pendingFocus = -1;
 
-  // show scene i at once (a link straight to #venue, the screenshot tools)
-  function jump(i) {
-    scenes.forEach(function (s, n) { s.classList.toggle("on", n === i); });
-    activate(i);
-    bead.style.transform = "translateY(" + beadY(i).toFixed(1) + "px)";
-    settleWarm(i);
-  }
-
-  /* touch: the finger walks the camera (up to 72% of the way); letting go finishes or undoes the step */
-  var touch = null;
-  function onFoil(t) {
-    var f = t && t.closest && t.closest(".foil");
-    return f && f.classList.contains("is-ready") && !f.classList.contains("is-cleared");
-  }
-  story.addEventListener("touchstart", function (e) {
-    if (e.touches.length !== 1 || onFoil(e.target)) { touch = null; return; }
-    var t = e.touches[0];
-    touch = { x: t.clientX, y: t.clientY, ly: t.clientY, lt: e.timeStamp, v: 0, k: 0, dir: 0, mode: "" };
-  }, { passive: true });
-
-  story.addEventListener("touchmove", function (e) {
-    if (!touch) return;
-    if (e.touches.length !== 1) { release(); return; }   // a pinch: leave it to the browser
-    var t = e.touches[0];
-    var dy = touch.y - t.clientY, dx = touch.x - t.clientX;
-    var dt = Math.max(1, e.timeStamp - touch.lt);
-    touch.v = 0.7 * ((touch.ly - t.clientY) / dt) + 0.3 * touch.v;
-    touch.ly = t.clientY;
-    touch.lt = e.timeStamp;
-    if (!touch.mode) {
-      if (Math.abs(dy) < 10 || Math.abs(dy) < Math.abs(dx) * 1.2) return;
-      touch.dir = dy > 0 ? 1 : -1;
-      if (!opened) { if (dy > 0) openDoors(); touch.mode = "done"; }
-      else if (T) touch.mode = "queue";
-      else {
-        var to = current + touch.dir;
-        if (to < 0 || to > scenes.length - 1) touch.mode = "edge";
-        else { touch.mode = "scrub"; begin(current, to); T.scrub = true; }
+    function layout() {
+      var w = world.clientWidth || innerWidth, h = world.clientHeight || innerHeight;
+      var f = frames[Math.min(1, n - 1)];
+      var fw = f.offsetWidth, fh = f.offsetHeight;
+      R.resize({ W: w, H: h, fw: fw, fh: fh, fx0: (w - fw) / 2, fy0: (h - fh) / 2 });
+      var D0 = R.D0();
+      zArr = R.zGate.map(function (z) { return z - D0; });
+      // the length of the walk follows a turned phone, not the toolbar sliding in and out
+      var unit = M && Math.abs(w - M.W) < 2 && Math.abs(h - M.unit) / M.unit < 0.2 ? M.unit : h;
+      var ppm = unit / 15;          // px of scroll per metre of road: a flick of the thumb is some twenty paces
+      var a = [], b = [], s = 0;
+      for (var i = 0; i < n; i++) {
+        a.push(s);
+        s += unit * (i === 0 ? 0.2 : 0.55);
+        b.push(s);
+        if (i < n - 1) s += lengths[i] * ppm;
       }
+      M = { W: w, H: h, fw: fw, fh: fh, fx0: (w - fw) / 2, fy0: (h - fh) / 2, unit: unit, a: a, b: b, total: s, D0: D0 };
+      track.style.height = Math.round(s) + "px";
     }
-    if (touch.mode === "scrub" && T) {
-      touch.k = clamp01((Math.abs(dy) - 10) / (innerHeight * 0.6)) * 0.72;
-      setProgress(T.fwd ? touch.k : 1 - touch.k);
-    }
-    if (e.cancelable) e.preventDefault();
-  }, { passive: false });
 
-  function release() {
-    var tc = touch;
-    touch = null;
-    if (!tc) return;
-    if (tc.mode === "scrub" && T) {
-      T.scrub = false;
-      var v = tc.v * tc.dir;                 // px per ms, in the direction of the walk
-      var commit = tc.k > 0.14 || v > 0.3;
-      var target = commit === T.fwd ? 1 : 0;
-      run(target, Math.abs(target - T.p) * WALK * (commit ? 0.9 : 0.55), easeOut);
-    } else if (tc.mode === "queue") {
-      travel(base() + tc.dir);
+    // the walk between two stops sets off slowly, strides out, and slows again on arrival
+    function ease(t) { return t - 0.55 * Math.sin(6.2832 * t) / 6.2832; }
+
+    // a scroll position as progress: 2 = at the haldi, 2.5 = half-way along the road on to the carnival
+    function progress(s) {
+      if (s <= M.b[0]) return 0;
+      for (var i = 0; i < n - 1; i++) {
+        if (s < M.a[i + 1]) return i + (s - M.b[i]) / (M.a[i + 1] - M.b[i]);
+        if (s <= M.b[i + 1]) return i + 1;
+      }
+      return n - 1;
+    }
+    function zAt(p) {
+      var i = Math.floor(p);
+      if (i >= n - 1) return zArr[n - 1];
+      return zArr[i] + lengths[i] * ease(p - i);
+    }
+    // and back: the scroll position for a progress (at a place: the middle of its stop; the doors: the top)
+    function scrollFor(p) {
+      var i = Math.floor(p + 1e-9), t = p - i;
+      if (i >= n - 1) return (M.a[n - 1] + M.b[n - 1]) / 2;
+      if (t < 1e-6) return i === 0 ? 0 : (M.a[i] + M.b[i]) / 2;
+      return M.b[i] + t * (M.a[i + 1] - M.b[i]);
+    }
+
+    function wake() {
+      clearTimeout(idleTimer);
+      if (!raf) raf = requestAnimationFrame(frame);
+    }
+
+    function follow() {
+      cam.p = progress(story.scrollTop);
+      cam.target = zAt(cam.p);
+    }
+
+    function frame(now) {
+      raf = 0;
+      var dt = Math.min(0.05, Math.max(0.001, (now - (lastT || now - 16)) / 1000));
+      lastT = now;
+      if (anim) {
+        var k = clamp01((now - anim.t0) / anim.dur);
+        var e = k - 0.3 * Math.sin(6.2832 * k) / 6.2832;
+        story.scrollTop = anim.s0 + (anim.s1 - anim.s0) * e;
+        follow();
+        if (k >= 1) {
+          var done = anim.done;
+          anim = null;
+          if (done) done();
+        }
+      }
+      var z0 = cam.z;
+      var step = (cam.target - cam.z) * (1 - Math.exp(-dt / 0.075));
+      // a hard fling of the thumb still walks (briskly): the camera keeps to a top speed and catches up
+      // (when far behind after a long fling, it hurries, so it is never long in catching up)
+      if (!anim) {
+        var top = (TOP_SPEED + Math.abs(cam.target - cam.z) / 1.4) * dt;
+        step = Math.max(-top, Math.min(top, step));
+      }
+      cam.z += step;
+      if (Math.abs(cam.target - cam.z) < 0.002) cam.z = cam.target;
+      var sp = Math.abs(cam.z - z0) / dt;
+      cam.speed += (sp - cam.speed) * Math.min(1, dt * 6);
+      var lively = render(now / 1000);
+      if (anim || cam.z !== cam.target) wake();
+      else if (lively && !doc.hidden) idleTimer = setTimeout(wake, 34);   // standing still: a gentler frame rate
+      else lastT = 0;
+    }
+
+    function render(t) {
+      var z = cam.z;
+      var k = 0;
+      while (k < n - 1 && z >= zArr[k + 1] - 1e-4) k++;
+      var atStop = Math.abs(z - zArr[k]) < 1e-3;
+      var ahead = atStop ? k : Math.min(n - 1, k + 1);
+      var pass = atStop ? -1 : k;
+      var dist = Math.min(Math.abs(z - zArr[k]), k < n - 1 ? Math.abs(zArr[k + 1] - z) : 1e9);
+      var out = smooth(dist / 2.2);                                   // 0 at a stop, 1 out on the road
+      var stride = out * (1 - clamp01((cam.speed - 6) / 14));       // no bobbing on a long fast walk
+      var v = R.view(z, stride);
+      var lively = R.draw(v, t, ahead, pass, out);
+
+      // the painting ahead stands in its gate; the one being walked through grows past and fades away
+      var on = [];
+      place(ahead, v, false, on);
+      if (pass >= 0) place(pass, v, true, on);
+      scenes.forEach(function (s, i) {
+        var want = on.indexOf(i) >= 0;
+        if (want === s.classList.contains("on")) return;
+        s.classList.toggle("on", want);
+        if (want) warm(i);
+        else {
+          frames[i].style.transform = "";
+          s.style.opacity = "";
+          s.classList.remove("passing");
+        }
+      });
+
+      // arriving: the words rise in, the scene takes taps and scratches
+      var at = Math.abs(z - zArr[k]) < 0.3 ? k : k < n - 1 && zArr[k + 1] - z < 0.3 ? k + 1 : -1;
+      if (at !== here) {
+        here = at;
+        scenes.forEach(function (s, i) { s.classList.toggle("is-here", i === here); });
+        activate(here);
+        if (here >= 0) {
+          settleWarm(here);
+          if (pendingFocus === here) { pendingFocus = -1; scenes[here].focus({ preventScroll: true }); }
+        }
+      }
+      var nowWalking = out > 0.04;
+      if (nowWalking !== walking) { walking = nowWalking; root.classList.toggle("walking", walking); }
+      // the rail: the nearest place, and a bead gliding between the dots
+      var p = cam.p;
+      mark(Math.max(0, Math.min(n - 1, Math.round(p))));
+      var i0 = Math.max(0, Math.min(n - 1, Math.floor(p))), i1 = Math.min(n - 1, i0 + 1);
+      var y0 = beadY(i0), y1 = beadY(i1);
+      bead.style.transform = "translateY(" + (y0 + (y1 - y0) * (p - i0)).toFixed(1) + "px)";
+
+      // keep drawing while standing still only if something there moves and can be seen
+      if (atStop) {
+        var open = M.W - M.fw > 40 || M.H - M.fh > 160;
+        return lively && open;
+      }
+      return lively;
+    }
+
+    function place(i, v, passing, on) {
+      var g = R.gateScreen(v, i);
+      if (!g) return;
+      var op;
+      if (passing) {
+        op = smooth((g.d / M.D0 - 0.4) / 0.55);
+        if (op < 0.004) return;
+      } else {
+        op = 1 - 0.82 * R.fog(g.d);
+      }
+      var dx = g.x - M.W / 2, dy = g.y - (M.fy0 + M.fh);
+      var still = Math.abs(g.s - 1) < 2e-4 && Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05;
+      frames[i].style.transform = still ? "" : "translate(" + dx.toFixed(2) + "px," + dy.toFixed(2) + "px) scale(" + g.s.toFixed(5) + ")";
+      scenes[i].style.opacity = op > 0.998 ? "" : op.toFixed(3);
+      scenes[i].classList.toggle("passing", passing);
+      on.push(i);
+    }
+
+    function beadY(i) {
+      var b = railBtns[i];
+      return b ? b.offsetTop + b.offsetHeight / 2 : 0;
+    }
+
+    /* walks the page takes on its own: it scrolls the story, so the guest can take over at any moment */
+    function glide(s1, dur, done) {
+      s1 = Math.max(0, Math.min(M.total, s1));
+      anim = { s0: story.scrollTop, s1: s1, t0: performance.now(), dur: Math.max(1, dur), done: done };
+      wake();
+    }
+    function stopGlide() {
+      if (anim) { anim = null; settle(); }
+    }
+
+    // walk to place j: through the stops in between, ending in the middle of j's stop
+    function goTo(j, focus) {
+      j = Math.max(0, Math.min(n - 1, j));
+      var from = cam.p;
+      if (Math.abs(from - j) < 1e-6 && !anim) return;
+      var hops = Math.abs(j - from);
+      var s = story.scrollTop;
+      // standing at a stop, step straight to its edge (the camera is still all along the stop)
+      var i = Math.round(from);
+      if (Math.abs(from - i) < 1e-6) {
+        if (j > i) s = Math.max(s, M.b[i]);
+        else if (j < i) s = Math.min(s, M.a[i]);
+        story.scrollTop = s;
+      }
+      var end = j > from ? M.a[j] + 1 : j === 0 ? 0 : M.b[j] - 1;
+      warm(j);
+      if (focus) pendingFocus = j;
+      var dur = Math.min(3400 + 700 * (Math.ceil(hops - 1e-6) - 1), 7500) * Math.min(1, 0.35 + hops * 0.65);
+      glide(end, dur, function () {
+        anim = null;
+        story.scrollTop = scrollFor(j);
+        follow();
+        wake();
+      });
+      anim.to = j;
+    }
+
+    function base(dir) {
+      if (anim && anim.to != null) return anim.to;
+      if (here >= 0) return here;
+      return dir > 0 ? Math.floor(cam.p) : Math.ceil(cam.p);
+    }
+
+    // stopping just short of a gate: take the last few steps to it
+    function settle() {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(function () {
+        if (anim || touching || frozen || !opened) return;
+        var p = cam.p, i = Math.floor(p), t = p - i;
+        if (i < n - 1 && t > 0.9) glide(M.a[i + 1] + 1, 900 * (1 - t) / 0.1, function () { follow(); });
+      }, 260);
+    }
+
+    story.addEventListener("scroll", function () {
+      if (frozen || !M) return;
+      if (!anim) { follow(); settle(); }
+      wake();
+    }, { passive: true });
+
+    // the guest taking over from a walk the page is taking
+    // (not the fading tail of the very flick that set the walk off)
+    story.addEventListener("wheel", function () {
+      if (opened && anim && performance.now() - anim.t0 > 350) stopGlide();
+    }, { passive: true });
+    story.addEventListener("touchstart", function () { touching = true; if (opened && anim) stopGlide(); }, { passive: true });
+    story.addEventListener("touchend", function () { touching = false; settle(); }, { passive: true });
+    story.addEventListener("touchcancel", function () { touching = false; settle(); }, { passive: true });
+
+    doc.addEventListener("visibilitychange", function () { if (!doc.hidden) { lastT = 0; wake(); } });
+
+    var resizeTimer;
+    window.addEventListener("resize", function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        var p = cam.p;
+        layout();
+        var s = scrollFor(p);
+        if (Math.abs(story.scrollTop - s) > 1 && Math.abs(progress(story.scrollTop) - p) > 1e-3) story.scrollTop = s;
+        cam.p = p;
+        cam.z = cam.target = zAt(p);
+        foils.forEach(function (f) { f.resize(); });
+        wake();
+      }, 120);
+    });
+
+    // the signposts carry lettering, so they are drawn once the fonts are in
+    var fontsIn = Promise.all(['400 20px "HA Script"', '700 20px "HA Ornate"', 'italic 600 20px "HA Serif"'].map(function (f) {
+      return doc.fonts && doc.fonts.load ? doc.fonts.load(f).catch(function () {}) : 0;
+    }));
+    var signsDrawn = fontsIn.then(function () { R.makeSigns(); wake(); });
+    setTimeout(function () { R.makeSigns(); wake(); }, 3000);
+
+    layout();
+    follow();
+    cam.z = cam.target;
+    wake();
+
+    return {
+      goTo: goTo,
+      base: base,
+      // stand at place i at once (a link straight to #venue)
+      jump: function (i) {
+        story.scrollTop = scrollFor(i);
+        follow();
+        cam.z = cam.target;
+        wake();
+      },
+      // the doors have opened: lead the guest up the path to the invitation, unless they set off themselves
+      enter: function (done) {
+        root.classList.remove("walk-lock");
+        if (story.scrollTop > 2 || here !== 0) return;
+        warm(1);
+        story.scrollTop = M.b[0];
+        follow();
+        glide(M.a[1] + 1, 4600, function () {
+          story.scrollTop = scrollFor(1);
+          follow();
+          wake();
+          if (done) done();
+        });
+        anim.to = 1;
+      },
+      // the screenshot hook: hold the camera at progress p, at time t
+      freeze: function (p, t) {
+        frozen = { p: p, t: t };
+        story.scrollTop = scrollFor(p);
+        cam.p = p;
+        cam.z = cam.target = zAt(p);
+        cancelAnimationFrame(raf);
+        raf = 0;
+        render(t);
+        return {
+          scenes: scenes.filter(function (s) { return s.classList.contains("on"); }),
+          ready: signsDrawn,
+          redraw: function () { render(t); }
+        };
+      }
+    };
+  }
+
+  var walk = null;
+  if (!reduce && window.HAResort && !/[?&]plain\b/.test(query)) {
+    try {
+      walk = Walk();
+    } catch (err) {
+      walk = null;
+      root.classList.remove("journey");
+      if (window.console) console.error(err);
     }
   }
-  story.addEventListener("touchend", release, { passive: true });
-  story.addEventListener("touchcancel", release, { passive: true });
 
-  /* wheel and trackpad: one step per flick. A flick is a run of wheel events with no pause over 160 ms:
-     it speeds up to a peak and its inertia tail fades out, and all of it counts once. A new flick is a
-     pause, or the events picking up again after they had faded well below the peak. */
-  var wheel = { last: -1e9, acc: 0, peak: 0, low: 0, fired: false };
-  story.addEventListener("wheel", function (e) {
-    var now = e.timeStamp;
-    var dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
-    var mag = Math.abs(dy);
-    var fresh = now - wheel.last > 160 ||
-      (wheel.fired && wheel.low < wheel.peak * 0.45 && mag > wheel.low * 2 + 10);
-    wheel.last = now;
-    if (fresh) {
-      wheel.acc = 0; wheel.peak = wheel.low = mag; wheel.fired = false;
-    } else if (mag > wheel.peak) {
-      wheel.peak = wheel.low = mag;
-    } else if (mag < wheel.low) {
-      wheel.low = mag;
-    }
-    if (wheel.fired) return;
-    if (!opened) {
-      if (dy > 4) { wheel.fired = true; openDoors(); }   // the rest of this flick is spent on the doors
-      return;
-    }
-    wheel.acc += dy;
-    if (Math.abs(wheel.acc) >= 28) {
-      wheel.fired = true;
-      travel(base() + (wheel.acc > 0 ? 1 : -1));   // during a walk: queued, and the walk hurries
-    }
-  }, { passive: true });
+  /* ---------- the plain story: one full-screen scene per swipe (reduced motion) ---------- */
+
+  function go(i, focus) {
+    i = Math.max(0, Math.min(scenes.length - 1, i));
+    if (walk) { walk.goTo(i, focus); return; }
+    warm(i);    // a jump from the rail: fetch the destination first, not after the scenes passed on the way
+    scenes[i].scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    if (focus) scenes[i].focus({ preventScroll: true });
+  }
+
+  if (!walk) {
+    // the scene on screen is the one filling most of it, read from the scroll position once per frame
+    var queued = false;
+    var settlePlain = function () {
+      queued = false;
+      var h = story.clientHeight || 1;
+      var i = Math.max(0, Math.min(scenes.length - 1, Math.round(story.scrollTop / h)));
+      // behind closed doors the story only moves when something else scrolls it (a link to #venue,
+      // find-in-page, a screen reader): open them, so the guest is not left on a locked page
+      if (i > 0 && !opened) openDoors();
+      activate(i);
+      mark(i);
+    };
+    story.addEventListener("scroll", function () {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(settlePlain);
+      }
+    }, { passive: true });
+
+    // after a resize or a turn of the phone, come back to the scene that was on screen (noted at the first
+    // resize event, before the scroll position gets clamped to the new size)
+    var resizeTimer;
+    var keep = -1;
+    window.addEventListener("resize", function () {
+      if (keep < 0) keep = current;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        if (opened && keep >= 0) scenes[keep].scrollIntoView({ block: "start" });
+        keep = -1;
+        foils.forEach(function (f) { f.resize(); });
+      }, 160);
+    });
+    settlePlain();
+  }
 
   /* ---------- background music ---------- */
   // Browsers only allow sound after a tap, so it starts when the doors open. The button appears only if
@@ -805,20 +876,40 @@
     opened = true;
     var keyboard = doc.activeElement === doorBtn;
     doorScene.classList.add("is-opening");
-    root.classList.add("is-open");            // unlocks scrolling and starts the swing
+    // unlocks scrolling and starts the swing; the walk keeps the path closed until the doors stand open,
+    // so the rest of the flick that opened them is not spent walking through them
+    if (walk) root.classList.add("walk-lock");
+    root.classList.add("is-open");
     warm(1);
     playMusic();
+    if (walk) {
+      setTimeout(function () {
+        // the doors have swung open on the Ganesha garden: walk on up the path to the invitation
+        walk.enter(function () {
+          setTimeout(function () { if (current === 1) root.classList.add("show-hint"); }, 700);
+        });
+        if (keyboard) pendingFocusOn(1);
+      }, 1900);
+      setTimeout(function () { doorScene.classList.add("is-opened"); }, 2600);   // drop the door layers
+      return;
+    }
     setTimeout(function () {
-      // the doors have swung open on the Ganesha garden: walk on in to the invitation
-      if (current <= 0 && !T) travel(1);      // unless the guest already moved on
-      if (keyboard) scenes[Math.max(1, base())].focus({ preventScroll: true });
-    }, reduce ? 700 : 1900);
-    setTimeout(function () {
-      doorScene.classList.add("is-opened");    // drop the door layers
+      doorScene.classList.add("is-opened");
+      if (current <= 0) go(1);                 // unless the guest already moved on
+      if (keyboard) scenes[Math.max(1, current)].focus({ preventScroll: true });
     }, reduce ? 700 : 2600);
     setTimeout(function () {
       if (current === 1) root.classList.add("show-hint");
     }, reduce ? 1600 : 4600);
+  }
+
+  // focus the invitation once the walk has arrived there (keyboard guests)
+  function pendingFocusOn(i) {
+    var t0 = Date.now();
+    (function wait() {
+      if (current === i) scenes[i].focus({ preventScroll: true });
+      else if (Date.now() - t0 < 9000) setTimeout(wait, 200);
+    })();
   }
 
   initMusic();
@@ -828,8 +919,16 @@
     root.classList.add("is-open");
   } else {
     doorBtn.addEventListener("click", openDoors);
-    // (a swipe or a scroll on the closed doors opens them too: see the journey's touch and wheel handlers)
-    // so does tabbing (or a screen reader) moving past them, which scrolls the story behind them
+    // a swipe or a scroll on the closed doors opens them too
+    var startY = null;
+    story.addEventListener("touchstart", function (e) { startY = e.touches[0].clientY; }, { passive: true });
+    story.addEventListener("touchmove", function (e) {
+      if (!opened && startY !== null && startY - e.touches[0].clientY > 36) openDoors();
+    }, { passive: true });
+    story.addEventListener("wheel", function (e) {
+      if (!opened && e.deltaY > 4) openDoors();
+    }, { passive: true });
+    // so does tabbing (or a screen reader) moving past them
     doc.addEventListener("focusin", function (e) {
       var t = e.target;
       if (!opened && t && t.nodeType === 1 && t !== doc.body && t !== musicBtn && !doorScene.contains(t)) openDoors();
@@ -841,7 +940,10 @@
   /* ---------- rail and keyboard ---------- */
 
   railBtns.forEach(function (b, i) {
-    b.addEventListener("click", function () { go(i); });
+    b.addEventListener("click", function () {
+      if (!opened) { openNow(); }
+      go(i);
+    });
   });
 
   // the keyboard / screen-reader way past a foil; it works even before the scene has been visited
@@ -857,10 +959,10 @@
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     var k = e.key;
     var onControl = e.target.closest && e.target.closest("a, button");
-    var next, at = base();
-    if (k === "ArrowDown" || k === "PageDown") next = at + 1;
-    else if (k === "ArrowUp" || k === "PageUp") next = at - 1;
-    else if (k === " " && !onControl) next = e.shiftKey ? at - 1 : at + 1;
+    var dir = 0, next;
+    if (k === "ArrowDown" || k === "PageDown") dir = 1;
+    else if (k === "ArrowUp" || k === "PageUp") dir = -1;
+    else if (k === " " && !onControl) dir = e.shiftKey ? -1 : 1;
     else if (k === "Home") next = 0;
     else if (k === "End") next = scenes.length - 1;
     else return;
@@ -869,52 +971,33 @@
       openDoors();
       return;
     }
+    if (dir) next = (walk ? walk.base(dir) : current) + dir;
     next = Math.max(0, Math.min(scenes.length - 1, next));
-    go(next);
     // focus travels with the scene, so Tab and Enter act on what is on screen, not on the scene left behind
     var a = doc.activeElement;
-    if (a && story.contains(a) && !scenes[next].contains(a)) scenes[next].focus({ preventScroll: true });
-  });
-
-  // (the scenes are stacked, so a resize keeps the scene on screen by itself; only the foils redraw)
-  var resizeTimer;
-  window.addEventListener("resize", function () {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () {
-      foils.forEach(function (f) { f.resize(); });
-    }, 160);
+    go(next, a && story.contains(a) && !scenes[next].contains(a));
   });
 
   /* ---------- start ---------- */
-
-  // the story no longer scrolls; keep anything else (find-in-page, an anchor) from shifting it
-  story.addEventListener("scroll", function () { story.scrollTop = 0; story.scrollLeft = 0; });
-  story.scrollTop = 0;
-  scenes[0].classList.add("on");
-  activate(0);
-  bead.style.transform = "translateY(" + beadY(0).toFixed(1) + "px)";
 
   function openNow() {                      // doors open with no animation (a deep link, a screenshot)
     opened = true;
     root.classList.add("is-open");
     if (doorScene) doorScene.classList.add("is-opening", "is-opened");
   }
-  function sceneIndex(id) {
-    for (var n = 0; n < scenes.length; n++) if (scenes[n].id === id) return n;
-    return -1;
-  }
 
-  // test hooks for the preview: ?at=haldi shows a scene; ?freeze=haldi,sangeet,0.4 holds one frame of a walk
-  var qAt = /[?&]at=([\w-]+)/.exec(location.search);
-  var qFreeze = /[?&]freeze=([\w-]+),([\w-]+),([\d.]+)/.exec(location.search);
+  // test hooks for the preview: ?at=haldi stands at a scene; ?cam=2.5&t=3 holds the walk half-way from the
+  // haldi to the carnival, 3 s into the evening (fireworks, twinkling), for screenshots
+  var qAt = /[?&]at=([\w-]+)/.exec(query);
+  var qCam = /[?&]cam=([\d.]+)/.exec(query);
+  var qT = /[?&]t=([\d.]+)/.exec(query);
   var deep = location.hash ? sceneIndex(location.hash.slice(1)) : -1;
-  if (qFreeze) {
-    var fa = sceneIndex(qFreeze[1]), fb = sceneIndex(qFreeze[2]), fp = +qFreeze[3];
+  if (qCam && walk) {
     root.classList.add("freeze");
     openNow();
-    jump(fa);
-    warm(fb);
-    var imgs = [].slice.call(scenes[fa].querySelectorAll("img")).concat([].slice.call(scenes[fb].querySelectorAll("img")));
+    var hold = walk.freeze(Math.min(scenes.length - 1, +qCam[1]), qT ? +qT[1] : 2);
+    var imgs = [];
+    hold.scenes.forEach(function (s) { imgs = imgs.concat([].slice.call(s.querySelectorAll("img"))); });
     imgs.forEach(function (im) { im.decoding = "sync"; });   // a screenshot never catches a loaded but undrawn painting
     var loaded = Promise.all(imgs.map(function (im) {
       return new Promise(function (ok) {
@@ -922,13 +1005,11 @@
         else { im.addEventListener("load", ok); im.addEventListener("error", ok); setTimeout(ok, 5000); }
       });
     }));
-    begin(fa, fb);                          // both scenes on, so their images are wanted now
-    setProgress(fa < fb ? fp : 1 - fp);
-    // ...and the scratch covers drawn (scene.foil-ready); until then a marker colour shows the frame is not ready
-    function foilsDrawn() {
-      return [scenes[fa], scenes[fb]].every(function (s) { return !s.classList.contains("has-foil") || s.classList.contains("foil-ready"); });
-    }
-    Promise.all([loaded, doc.fonts ? doc.fonts.ready : 0])
+    // ...and the scratch covers drawn; until then a marker colour shows the frame is not ready
+    var foilsDrawn = function () {
+      return hold.scenes.every(function (s) { return !s.classList.contains("has-foil") || s.classList.contains("foil-ready"); });
+    };
+    Promise.all([loaded, doc.fonts ? doc.fonts.ready : 0, hold.ready])
       .then(function () {
         return new Promise(function (ok) {
           var t0 = Date.now();
@@ -937,13 +1018,14 @@
       })
       .then(function () { return new Promise(function (ok) { setTimeout(ok, 150); }); })
       .then(function () {
-        setProgress(fa < fb ? fp : 1 - fp);
-        if (foilsDrawn() && imgs.every(function (im) { return im.complete && im.naturalWidth; })) root.classList.add("frozen");
-      });
+        hold.redraw();
+        if (foilsDrawn() && imgs.every(function (im) { return im.complete && im.naturalWidth; })) root.classList.add("frozen");      });
   } else if (qAt || deep > 0) {
-    // a link straight to a scene (#venue): open the doors at once and show it
+    // a link straight to a scene (#venue): open the doors at once and stand there
+    var at = Math.max(0, qAt ? sceneIndex(qAt[1]) : deep);
     openNow();
-    jump(Math.max(0, qAt ? sceneIndex(qAt[1]) : deep));
+    if (walk) walk.jump(at);
+    else scenes[at].scrollIntoView({ block: "start" });
   }
 
   // reached only if setup ran without errors; otherwise the inline fallback shows the plain page on load

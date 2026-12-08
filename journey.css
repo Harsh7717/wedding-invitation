@@ -1,19 +1,61 @@
-/* ---------- the journey: the scenes are stacked and the camera walks from one to the next ----------
-   (app.js adds html.journey; without it, or without JS, the page stays the plain scrolling story) */
+/* ---------- the walk through the resort ----------
+   (app.js adds html.journey, moves the scenes into a world pinned to the screen and gives the story a tall
+   track to scroll; resort.js draws the sky and the path on two canvases either side of the paintings.
+   Without it, or without JS, the page stays the plain scrolling story) */
 
 html.journey .story {
-  overflow: hidden;
   scroll-snap-type: none;
-  touch-action: pinch-zoom;
+}
+
+/* until the doors stand open the path stays closed */
+html.walk-lock .story {
+  overflow-y: hidden;
+}
+
+html.journey .world {
+  position: sticky;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #f3e6cc;
+}
+
+html.journey .world canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+html.journey .world-back {
+  z-index: 0;
+}
+
+/* the gates and everything nearer than the painting ahead */
+html.journey .world-front {
+  z-index: 2;
+}
+
+html.journey .track {
+  pointer-events: none;
 }
 
 html.journey .scene {
   position: absolute;
   inset: 0;
+  z-index: 1;
   height: auto;
   visibility: hidden;
-  /* parked below the screen, clipped by the story, so its lazy images wait until it is next */
-  translate: 0 140%;
+  /* parked above the screen, clipped by the world, so their lazy images wait until they are on the way */
+  translate: 0 -400%;
+  background-color: transparent !important;
+  scroll-snap-align: none;
+  pointer-events: none;
+}
+
+html.journey .scene::before {
+  display: none;
 }
 
 html.journey .scene.on {
@@ -21,93 +63,23 @@ html.journey .scene.on {
   translate: none;
 }
 
-/* during a walk: the scene being left (or returned to) on top, the next one growing in beneath */
-html.journey .scene.t-a {
-  z-index: 2;
+/* the painting being walked through: in front of everything as it grows past and fades */
+html.journey .scene.passing {
+  z-index: 3;
 }
 
-html.journey .scene.t-b {
-  z-index: 1;
+/* only the place the guest is standing at takes taps and scratches; elsewhere a swipe is always a step */
+html.journey .scene.is-here {
+  pointer-events: auto;
 }
 
-html.travelling .scene.on {
-  will-change: opacity;
+html.journey .frame {
+  box-shadow: none;
+  transform-origin: 50% 100%;
 }
 
-html.travelling .scene.on .frame {
+html.journey .scene.on .frame {
   will-change: transform;
-}
-
-/* the overlay: light, petals and the signpost */
-.travel {
-  position: fixed;
-  inset: 0;
-  z-index: 6;
-  pointer-events: none;
-  visibility: hidden;
-}
-
-html.travelling .travel {
-  visibility: visible;
-}
-
-.travel canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.travel-sign {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  margin: 0;
-  width: max-content;
-  max-width: 86vw;
-  text-align: center;
-  color: #6a1e2e;
-  opacity: 0;
-  text-shadow:
-    0 0 0.35rem rgb(255 248 232 / 0.95),
-    0 0 1.1rem rgb(255 244 222 / 0.9),
-    0 0 2.4rem rgb(255 236 200 / 0.7);
-}
-
-.ts-eye {
-  display: block;
-  margin-bottom: 0.2rem;
-  font-family: var(--ornate);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: #86561f;
-}
-
-/* short gold rules either side */
-.ts-eye::before,
-.ts-eye::after {
-  display: inline-block;
-  width: 1.6em;
-  height: 1px;
-  margin: 0 0.7em 0.3em;
-  vertical-align: middle;
-  content: "";
-  background: linear-gradient(90deg, transparent, #b0803a);
-}
-
-.ts-eye::after {
-  background: linear-gradient(90deg, #b0803a, transparent);
-}
-
-.ts-place {
-  display: block;
-  font-family: var(--serif);
-  font-size: clamp(1.35rem, 6.4vw, 2.1rem);
-  font-style: italic;
-  font-weight: 600;
-  line-height: 1.1;
 }
 
 /* a gold bead slides along the rail between the dots while walking */
@@ -126,7 +98,7 @@ html.travelling .travel {
   transition: opacity 0.25s ease;
 }
 
-html.travelling .rail-bead {
+html.walking .rail-bead {
   opacity: 1;
 }
 
