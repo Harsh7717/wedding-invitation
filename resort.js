@@ -69,6 +69,7 @@
      a red runner with gold edges, sandstone tiles strewn with petals, a marble kerb, marigold beds, lawn */
   var TEX_PPM = 96, TEX_X = 14, TEX_Z = 6;
   var TS = TEX_PPM / 48;                  // the sizes below were drawn at 48 px per metre
+  var FLOOR_LX = 5, FLOOR_LY = 8;         // how many times the floor is halved across and along, for far rows
 
   function makeFloor() {
     var W = TEX_X * 2 * TEX_PPM, H = TEX_Z * TEX_PPM;
@@ -169,16 +170,25 @@
       g.fillStyle = "rgba(20,46,12,.45)"; g.fillRect(sd > 0 ? a + w - 2 * TS : a, 0, 2 * TS, H);
     });
 
-    // smaller copies for distant rows (no shimmer)
-    var mips = [{ img: c, ppm: TEX_PPM }];
-    for (var lv = 1; lv < 6; lv++) {
-      var prev = mips[lv - 1].img;
-      var m2 = canvasOf(prev.width / 2, prev.height / 2), g2 = m2.getContext("2d");
+    // smaller copies for distant rows (no shimmer), halved along the path and across it separately: a far row
+    // spans metres of path but only centimetres across, so it is averaged along the path without being
+    // smeared across it. rip[ly][lx] is halved ly times along and lx times across (lx <= ly, at most FLOOR_LX)
+    function shrink(img, w, h) {
+      var m2 = canvasOf(w, h), g2 = m2.getContext("2d");
       g2.imageSmoothingQuality = "high";
-      g2.drawImage(prev, 0, 0, m2.width, m2.height);
-      mips.push({ img: m2, ppm: TEX_PPM / Math.pow(2, lv) });
+      g2.drawImage(img, 0, 0, m2.width, m2.height);
+      return m2;
     }
-    return mips;
+    var rip = [[{ img: c, px: TEX_PPM, py: TEX_PPM }]];
+    for (var ly = 0; ly <= FLOOR_LY; ly++) {
+      rip[ly] = rip[ly] || [];
+      for (var lx = ly ? 0 : 1; lx <= Math.min(ly, FLOOR_LX); lx++) {
+        var fi = (lx < ly ? rip[ly - 1][lx] : rip[ly][lx - 1]).img;
+        var im = lx < ly ? shrink(fi, fi.width, Math.max(2, Math.round(fi.height / 2))) : shrink(fi, fi.width / 2, fi.height);
+        rip[ly][lx] = { img: im, px: im.width / (2 * TEX_X), py: im.height / TEX_Z };
+      }
+    }
+    return rip;
   }
 
   /* ---------- sprites: drawn once in metres, origin at the foot, y going up as negative ---------- */
@@ -1074,18 +1084,26 @@
         var z = v.z + d;
         var k = F / d;                                   // px per metre across
         var dz = d * d * rh / (v.y * F);                 // metres along per row
-        var need = Math.min(k, 1 / dz) * 1.1;
-        var lv = 0;
-        while (lv < floor.length - 1 && floor[lv + 1].ppm >= need) lv++;
-        var tex = floor[lv], tw = tex.img.width, tppm = tex.ppm;
         var off = roadX(z) - v.x - v.hd * d;
         var dx = M.cx + (off - TEX_X) * k, dw = 2 * TEX_X * k;
         var u0 = Math.max(0, -dx / dw), u1 = Math.min(1, (W - dx) / dw);
         if (u1 <= u0) continue;
-        var sy = (((z % TEX_Z) + TEX_Z) % TEX_Z) * tppm;
-        if (sy > tex.img.height - 1) sy = tex.img.height - 1;
-        g.drawImage(tex.img, u0 * tw, sy, (u1 - u0) * tw, 1, dx + u0 * dw, y, (u1 - u0) * dw, rh);
+        // across: the smallest copy still at least as fine as the screen, so it is never stretched (and the
+        // steps between copies do not show). Along: a level that grows smoothly with the distance, drawn as a
+        // mix of the two copies either side of it, so the path softens gradually rather than in bands
+        var lx = Math.max(0, Math.min(FLOOR_LX, Math.floor(Math.log(TEX_PPM / k) / Math.LN2)));
+        var fy = Math.max(lx, Math.min(FLOOR_LY, Math.log(TEX_PPM * dz / 1.1) / Math.LN2 - 0.5));
+        var ly = Math.floor(fy), a = fy - ly, zm = ((z % TEX_Z) + TEX_Z) % TEX_Z;
+        floorRow(g, floor[ly][lx], 1, zm, u0, u1, dx, dw, y, rh);
+        if (a > 0.004 && ly < FLOOR_LY) floorRow(g, floor[ly + 1][lx], a, zm, u0, u1, dx, dw, y, rh);
       }
+      g.globalAlpha = 1;
+    }
+
+    function floorRow(g, tex, alpha, zm, u0, u1, dx, dw, y, rh) {
+      var tw = tex.img.width, sy = Math.min(zm * tex.py, tex.img.height - 1);
+      g.globalAlpha = alpha;
+      g.drawImage(tex.img, u0 * tw, sy, (u1 - u0) * tw, 1, dx + u0 * dw, y, (u1 - u0) * dw, rh);
     }
 
     function floorHaze(g, v, p) {
