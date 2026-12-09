@@ -417,6 +417,13 @@
       var ht = hint.querySelector(".hint-touch"), hm = hint.querySelector(".hint-mouse");
       if (ht) ht.textContent = "Swipe up to walk";
       if (hm) hm.textContent = "Scroll to walk";
+      // ...and a second line: how to look about
+      [["hint-touch", "swipe sideways to look around"], ["hint-mouse", "drag to look around"]].forEach(function (l) {
+        var el = doc.createElement("span");
+        el.className = l[0] + " hint-look";
+        el.textContent = l[1];
+        hint.appendChild(el);
+      });
     }
 
     var rail = doc.querySelector(".rail");
@@ -432,6 +439,9 @@
     var anim = null;        // a walk the page is taking on its own (the doors, the keyboard, the rail)
     var TOP_SPEED = 34;     // metres a second
     var here = -2, walking = false, settleTimer = 0, touching = false;
+    // looking about: the guest turns their head by yaw (radians, to the right), easing to where they turned it
+    var LOOK_MAX = Math.PI / 2, LOOK_GAIN = 1.5;
+    var look = { yaw: 0, to: 0, held: false };
     var pendingFocus = -1;
 
     function layout() {
@@ -517,8 +527,15 @@
       if (Math.abs(cam.target - cam.z) < 0.002) cam.z = cam.target;
       var sp = Math.abs(cam.z - z0) / dt;
       cam.speed += (sp - cam.speed) * Math.min(1, dt * 6);
+      // walking on, the guest's eyes go back to the path ahead (most of the way in a couple of metres)
+      if (!look.held && look.to) {
+        look.to *= Math.exp(-Math.abs(cam.z - z0) / 2);
+        if (Math.abs(look.to) < 1e-3) look.to = 0;
+      }
+      look.yaw += (look.to - look.yaw) * (1 - Math.exp(-dt / 0.09));
+      if (Math.abs(look.to - look.yaw) < 2e-4) look.yaw = look.to;
       var lively = render(now / 1000);
-      if (anim || cam.z !== cam.target) wake();
+      if (anim || cam.z !== cam.target || look.yaw !== look.to) wake();
       else if (lively && !doc.hidden) idleTimer = setTimeout(wake, 34);   // standing still: a gentler frame rate
       else lastT = 0;
     }
@@ -533,7 +550,7 @@
       var dist = Math.min(Math.abs(z - zArr[k]), k < n - 1 ? Math.abs(zArr[k + 1] - z) : 1e9);
       var out = smooth(dist / 2.2);                                   // 0 at a stop, 1 out on the road
       var stride = out * (1 - clamp01((cam.speed - 6) / 14));       // no bobbing on a long fast walk
-      var v = R.view(z, stride);
+      var v = R.view(z, stride, look.yaw);
       var lively = R.draw(v, t, ahead, pass, out);
 
       // the painting ahead stands in its gate; the one being walked through grows past and fades away
@@ -672,6 +689,58 @@
     story.addEventListener("touchend", function () { touching = false; settle(); }, { passive: true });
     story.addEventListener("touchcancel", function () { touching = false; settle(); }, { passive: true });
 
+    /* looking about: a sideways swipe (with a mouse, a drag) turns the guest's head, the scene following the
+       finger; so do the arrow keys and a sideways scroll on a trackpad. A swipe up or down is the browser's,
+       and walks (the story only lets it pan up and down, so the two never fight); a scratch on a foil stays
+       a scratch */
+    function turn(by) {
+      look.to = Math.max(-LOOK_MAX, Math.min(LOOK_MAX, look.to + by));
+      setOff = true;          // (looking about the garden at the doors, the guest is not led on up the path)
+      wake();
+    }
+    var drag = null, dragEnd = 0;
+    story.addEventListener("pointerdown", function (e) {
+      if (drag || !opened || frozen || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (e.target.closest && e.target.closest(".foil, .rail")) return;
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, on: false, mouse: e.pointerType === "mouse" };
+    }, { passive: true });
+    story.addEventListener("pointermove", function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (!drag.on) {
+        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }   // a step, not a look
+        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        drag.on = true;
+        drag.x = e.clientX;
+        look.held = true;
+        root.classList.add("looking");
+        if (drag.mouse) { try { story.setPointerCapture(e.pointerId); } catch (err) {} }
+        return;
+      }
+      turn(-LOOK_GAIN * (e.clientX - drag.x) / R.focal());
+      drag.x = e.clientX;
+      if (drag.mouse && window.getSelection) { var sel = window.getSelection(); if (sel && sel.rangeCount) sel.removeAllRanges(); }
+    }, { passive: true });
+    function endDrag(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (drag.on) dragEnd = performance.now();
+      drag = null;
+      look.held = false;
+      root.classList.remove("looking");
+      wake();
+    }
+    story.addEventListener("pointerup", endDrag, { passive: true });
+    story.addEventListener("pointercancel", endDrag, { passive: true });
+    // (the end of a drag across a link or a button is not a tap on it)
+    story.addEventListener("click", function (e) {
+      if (performance.now() - dragEnd < 350) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    world.addEventListener("dragstart", function (e) { e.preventDefault(); });
+    story.addEventListener("wheel", function (e) {
+      if (!opened || frozen || Math.abs(e.deltaX) < 0.5 * Math.abs(e.deltaY)) return;
+      turn(e.deltaX * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1) / R.focal());
+    }, { passive: true });
+
     doc.addEventListener("visibilitychange", function () { if (!doc.hidden) { lastT = 0; wake(); } });
 
     var resizeTimer;
@@ -730,9 +799,14 @@
         });
         anim.to = 1;
       },
-      // the screenshot hook: hold the camera at progress p, at time t
-      freeze: function (p, t) {
+      // the arrow keys: a look to the left (-1) or right (1)
+      look: function (dir) {
+        if (opened) turn(dir * 0.32);
+      },
+      // the screenshot hook: hold the camera at progress p, at time t, looking yaw radians aside
+      freeze: function (p, t, yaw) {
         frozen = { p: p, t: t };
+        look.yaw = look.to = Math.max(-LOOK_MAX, Math.min(LOOK_MAX, yaw || 0));
         story.scrollTop = scrollFor(p);
         cam.p = p;
         cam.z = cam.target = zAt(p);
@@ -977,6 +1051,12 @@
     else if (k === " " && !onControl) dir = e.shiftKey ? -1 : 1;
     else if (k === "Home") next = 0;
     else if (k === "End") next = scenes.length - 1;
+    else if ((k === "ArrowLeft" || k === "ArrowRight") && walk && opened) {
+      // look about, to the left or the right
+      e.preventDefault();
+      walk.look(k === "ArrowLeft" ? -1 : 1);
+      return;
+    }
     else return;
     e.preventDefault();
     if (!opened) {
@@ -999,15 +1079,17 @@
   }
 
   // test hooks for the preview: ?at=haldi stands at a scene; ?cam=2.5&t=3 holds the walk half-way from the
-  // haldi to the carnival, 3 s into the evening (fireworks, twinkling), for screenshots
+  // haldi to the carnival, 3 s into the evening (fireworks, twinkling), for screenshots (&yaw=40: looking
+  // 40 degrees to the right)
   var qAt = /[?&]at=([\w-]+)/.exec(query);
   var qCam = /[?&]cam=([\d.]+)/.exec(query);
   var qT = /[?&]t=([\d.]+)/.exec(query);
+  var qYaw = /[?&]yaw=(-?[\d.]+)/.exec(query);
   var deep = location.hash ? sceneIndex(location.hash.slice(1)) : -1;
   if (qCam && walk) {
     root.classList.add("freeze");
     openNow();
-    var hold = walk.freeze(Math.min(scenes.length - 1, +qCam[1]), qT ? +qT[1] : 2);
+    var hold = walk.freeze(Math.min(scenes.length - 1, +qCam[1]), qT ? +qT[1] : 2, qYaw ? +qYaw[1] * Math.PI / 180 : 0);
     var imgs = [];
     hold.scenes.forEach(function (s) { imgs = imgs.concat([].slice.call(s.querySelectorAll("img"))); });
     imgs.forEach(function (im) { im.decoding = "sync"; });   // a screenshot never catches a loaded but undrawn painting

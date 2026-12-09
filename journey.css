@@ -7,6 +7,33 @@ html.journey .story {
   scroll-snap-type: none;
 }
 
+/* a swipe up or down walks (the browser's); one sideways is the page's, and turns the guest's head to look
+   about (pinch-zoom stays the browser's, where it can be kept) */
+html.journey .story,
+html.journey .world {
+  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
+}
+
+html.journey.is-open .world {
+  cursor: grab;
+}
+
+html.looking,
+html.looking * {
+  cursor: grabbing !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* the hint's second line: how to look about */
+.hint .hint-look {
+  margin-top: -0.1rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  opacity: 0.82;
+}
+
 /* until the doors stand open the path stays closed */
 html.walk-lock .story {
   overflow-y: hidden;

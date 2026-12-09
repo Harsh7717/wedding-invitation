@@ -26,6 +26,7 @@
   var NEAR = 0.3;
   var FAR = 240;                          // the floor fades into the haze by here
   var SPRITE_FAR = 110;
+  var SPRITE_BEHIND = 24;                 // looking to the side, things this far back can still be in view
   var LAMP_X = 1.62;                      // lamp posts stand in the flower beds either side of the path
   var LAMP_EVERY = 6;
   var CLEAR_BEFORE = 4.4;                 // nothing stands between a guest at a gate and the gate itself
@@ -173,23 +174,33 @@
 
     // smaller copies for distant rows (no shimmer), halved along the path and across it separately: a far row
     // spans metres of path but only centimetres across, so it is averaged along the path without being
-    // smeared across it. rip[ly][lx] is halved ly times along and lx times across (lx <= ly, at most FLOOR_LX)
-    function shrink(img, w, h) {
-      var m2 = canvasOf(w, h), g2 = m2.getContext("2d");
-      g2.imageSmoothingQuality = "high";
-      g2.drawImage(img, 0, 0, m2.width, m2.height);
-      return m2;
-    }
+    // smeared across it. rip[ly][lx] is halved ly times along and lx times across (here lx <= ly, at most
+    // FLOOR_LX; the copies halved more across than along, which only a guest looking sideways needs, are made
+    // when first wanted)
     var rip = [[{ img: c, px: TEX_PPM, py: TEX_PPM }]];
     for (var ly = 0; ly <= FLOOR_LY; ly++) {
       rip[ly] = rip[ly] || [];
       for (var lx = ly ? 0 : 1; lx <= Math.min(ly, FLOOR_LX); lx++) {
         var fi = (lx < ly ? rip[ly - 1][lx] : rip[ly][lx - 1]).img;
-        var im = lx < ly ? shrink(fi, fi.width, Math.max(2, Math.round(fi.height / 2))) : shrink(fi, fi.width / 2, fi.height);
-        rip[ly][lx] = { img: im, px: im.width / (2 * TEX_X), py: im.height / TEX_Z };
+        rip[ly][lx] = lx < ly ? floorCopy(fi, fi.width, Math.max(2, Math.round(fi.height / 2))) : floorCopy(fi, fi.width / 2, fi.height);
       }
     }
+    // the lawn's colour, seen from afar: the ground past the edges of the texture is painted with it
+    rip.lawn = "#77a052";
+    try {
+      var sm = rip[FLOOR_LY][FLOOR_LX].img, lw = Math.floor(sm.width * 0.25);
+      var px = sm.getContext("2d").getImageData(0, 0, lw, sm.height).data, sum = [0, 0, 0];
+      for (var q = 0; q < px.length; q += 4) for (var ch = 0; ch < 3; ch++) sum[ch] += px[q + ch];
+      rip.lawn = rgba(sum.map(function (s) { return s / (px.length / 4); }));
+    } catch (e) {}
     return rip;
+  }
+
+  function floorCopy(img, w, h) {
+    var m2 = canvasOf(w, h), g2 = m2.getContext("2d");
+    g2.imageSmoothingQuality = "high";
+    g2.drawImage(img, 0, 0, m2.width, m2.height);
+    return { img: m2, px: m2.width / (2 * TEX_X), py: m2.height / TEX_Z };
   }
 
   /* ---------- sprites: drawn once in metres, origin at the foot, y going up as negative ---------- */
@@ -855,37 +866,65 @@
     return c;
   }
 
-  /* ---------- the skyline: far hills, a palace and a fort, at the horizon (units of the focal length) ---------- */
+  /* ---------- the skyline: far hills, a palace and a fort, at the horizon ----------
+     Points are directions: [the angle round from straight down the path, the height above the horizon as a
+     slope]. The hills and the tree line go all the way round, for a guest turning to look about them; the
+     palaces were drawn on the flat picture straight ahead (x and height in units of the focal length) and
+     are turned into directions here */
+
+  // a direction in the sky: an angle round from straight down the path, a height as a slope, and the angle's
+  // sine and cosine (kept, so placing it on screen needs no trig)
+  function skyDir(th, up) { return [th, up, Math.sin(th), Math.cos(th)]; }
+  // ... from the flat picture ahead: x across and h up, per metre forward
+  function flatDir(x, h) { var th = Math.atan(x); return skyDir(th, h * Math.cos(th)); }
 
   function makeSkyline() {
     var r = rng(2027);
     var layers = [[], []];
+    var dir = flatDir;
     // far hills
     var hills = [];
-    for (var a = -1.8; a <= 1.8; a += 0.02) hills.push([a, 0.012 + 0.018 * (0.5 + 0.5 * Math.sin(a * 3.1 + 1)) + 0.01 * Math.sin(a * 9.7)]);
-    layers[0].push({ pts: hills });
+    for (var a = -Math.PI; a <= Math.PI + 1e-9; a += 0.02) hills.push(skyDir(a, 0.012 + 0.018 * (0.5 + 0.5 * Math.sin(a * 3 + 1)) + 0.01 * Math.sin(a * 10)));
+    layers[0].push({ ground: hills });
     // palaces: blocks, domes and minarets
+    function rect(x, y, w, h) { return { pts: [dir(x, y), dir(x, y + h), dir(x + w, y + h), dir(x + w, y)] }; }
+    function dome(x, y, w, h) {
+      // (the outline of the old bezier dome, sampled)
+      var c = [[x - w, y], [x - w * 1.2, y + h * 0.7], [x - w * 0.3, y + h * 0.8], [x, y + h],
+               [x + w * 0.3, y + h * 0.8], [x + w * 1.2, y + h * 0.7], [x + w, y]];
+      var pts = [];
+      for (var half = 0; half < 2; half++) {
+        var o = half * 3;
+        for (var j = half ? 1 : 0; j <= 8; j++) {
+          var t = j / 8, u = 1 - t;
+          var bx = u * u * u * c[o][0] + 3 * u * u * t * c[o + 1][0] + 3 * u * t * t * c[o + 2][0] + t * t * t * c[o + 3][0];
+          var by = u * u * u * c[o][1] + 3 * u * u * t * c[o + 1][1] + 3 * u * t * t * c[o + 2][1] + t * t * t * c[o + 3][1];
+          pts.push(dir(bx, by));
+        }
+      }
+      return { pts: pts };
+    }
     function palace(c, s) {
       var shapes = [];
-      shapes.push({ rect: [c - 0.16 * s, 0, 0.32 * s, 0.038 * s] });
-      shapes.push({ rect: [c - 0.09 * s, 0, 0.18 * s, 0.056 * s] });
-      shapes.push({ dome: [c, 0.056 * s, 0.045 * s, 0.06 * s] });
+      shapes.push(rect(c - 0.16 * s, 0, 0.32 * s, 0.038 * s));
+      shapes.push(rect(c - 0.09 * s, 0, 0.18 * s, 0.056 * s));
+      shapes.push(dome(c, 0.056 * s, 0.045 * s, 0.06 * s));
       [-1, 1].forEach(function (sd) {
-        shapes.push({ dome: [c + sd * 0.12 * s, 0.038 * s, 0.022 * s, 0.03 * s] });
-        shapes.push({ rect: [c + sd * 0.175 * s - 0.004 * s, 0, 0.008 * s, 0.1 * s] });
-        shapes.push({ dome: [c + sd * 0.175 * s, 0.1 * s, 0.008 * s, 0.012 * s] });
+        shapes.push(dome(c + sd * 0.12 * s, 0.038 * s, 0.022 * s, 0.03 * s));
+        shapes.push(rect(c + sd * 0.175 * s - 0.004 * s, 0, 0.008 * s, 0.1 * s));
+        shapes.push(dome(c + sd * 0.175 * s, 0.1 * s, 0.008 * s, 0.012 * s));
       });
       return shapes;
     }
     layers[0] = layers[0].concat(palace(-0.62, 1)).concat(palace(1.15, 0.7));
     // the near tree line, with cypress spires
     var trees = [];
-    for (a = -1.8; a <= 1.8; a += 0.012) {
+    for (a = -Math.PI; a <= Math.PI + 1e-9; a += 0.012) {
       var h = 0.008 + 0.012 * r();
       if (r() < 0.12) h += 0.03 + 0.03 * r();
-      trees.push([a, h]);
+      trees.push(skyDir(a, h));
     }
-    layers[1].push({ pts: trees });
+    layers[1].push({ ground: trees });
     layers[1] = layers[1].concat(palace(0.42, 0.45));
     return layers;
   }
@@ -1004,27 +1043,45 @@
       };
     }
 
-    function view(z, amp) {
+    // yaw: how far the guest has turned their head to look about them (radians, to the right)
+    function view(z, amp, yaw) {
       // a small step in the camera while walking (amp 0 standing still)
       var st = z / 0.72;
+      yaw = yaw || 0;
       return {
         z: z,
         x: roadX(z) + 0.028 * amp * Math.sin(Math.PI * st),
         hd: 0.62 * roadDX(z),
-        y: CAM_H + 0.02 * amp * (Math.cos(2 * Math.PI * st) - 1) / 2
+        y: CAM_H + 0.02 * amp * (Math.cos(2 * Math.PI * st) - 1) / 2,
+        yaw: yaw, cs: Math.cos(yaw), sn: yaw ? Math.sin(yaw) : 0
       };
     }
 
-    // screen position (canvas px) of a world point; null behind the camera
+    // screen position (canvas px) of a world point; null behind the camera. (The camera faces down the
+    // road, leaning with its bends, hd, and then turns by the guest's yaw; d is the depth along the view)
     var P = { x: 0, y: 0, k: 0, d: 0 };
     function proj(v, X, Y, Z) {
-      var d = Z - v.z;
+      var b = Z - v.z, a = X - v.x - v.hd * b;
+      var d = a * v.sn + b * v.cs;
       if (d < NEAR) return null;
       var k = M.F / d;
-      P.x = M.cx + (X - v.x - v.hd * d) * k;
+      P.x = M.cx + (a * v.cs - b * v.sn) * k;
       P.y = M.hy + (v.y - Y) * k;
       P.k = k; P.d = d;
       return P;
+    }
+
+    // where a direction in the sky (a skyDir: the skyline, the sun and moon, stars, fireworks) is on screen, into
+    // SK. It leans with the path's bend as the ground does (by f of it: the far hills a little less), then turns
+    // with the head. false if it is behind or far out to the side
+    var SK = { x: 0, y: 0 };
+    function skyAt(q, v, f) {
+      var c = q[3], a = q[2] - v.hd * f * c;
+      var d = a * v.sn + c * v.cs;
+      if (d < 0.08 * Math.sqrt(a * a + c * c)) return false;
+      SK.x = M.cx + M.F * (a * v.cs - c * v.sn) / d;
+      SK.y = M.hy - M.F * q[1] / d;
+      return true;
     }
 
     function fog(d) { return 1 - Math.exp(-Math.pow(d / 95, 1.4)); }
@@ -1051,68 +1108,121 @@
     function drawSkyline(g, v, p) {
       var F = M.F, base = M.hy + 1;
       var cols = [lit(mix(p.hor, [90, 100, 110], 0.28), { night: 0, warm: 0 }), mix(p.hor, [52, 70, 58], 0.5)];
+      // (the long outlines round the horizon are cut off just past the screen's edges)
+      var off = base - M.hy, pad = 0.05 * F;
       for (var L = 0; L < 2; L++) {
         g.fillStyle = rgba(cols[L]);
-        var shift = M.cx - v.hd * F * (L ? 1 : 0.85);
+        var f = L ? 1 : 0.85;
         skyline[L].forEach(function (s) {
           g.beginPath();
-          if (s.pts) {
-            g.moveTo(shift + s.pts[0][0] * F, base);
-            s.pts.forEach(function (q) { g.lineTo(shift + q[0] * F, base - q[1] * F); });
-            g.lineTo(shift + s.pts[s.pts.length - 1][0] * F, base);
-          } else if (s.rect) {
-            g.rect(shift + s.rect[0] * F, base - (s.rect[1] + s.rect[3]) * F, s.rect[2] * F, s.rect[3] * F);
+          var j, q;
+          if (s.ground) {
+            var x = 0, any = false;
+            for (j = 0; j < s.ground.length; j++) {
+              if (!skyAt(s.ground[j], v, f) || SK.x < -pad || SK.x > M.W + pad) continue;
+              x = SK.x;
+              if (!any) { g.moveTo(x, base); any = true; }
+              g.lineTo(x, SK.y + off);
+            }
+            if (!any) return;
+            g.lineTo(x, base);
           } else {
-            var dx = shift + s.dome[0] * F, dy = base - s.dome[1] * F, rw = s.dome[2] * F, rh = s.dome[3] * F;
-            g.moveTo(dx - rw, dy);
-            g.bezierCurveTo(dx - rw * 1.2, dy - rh * 0.7, dx - rw * 0.3, dy - rh * 0.8, dx, dy - rh);
-            g.bezierCurveTo(dx + rw * 0.3, dy - rh * 0.8, dx + rw * 1.2, dy - rh * 0.7, dx + rw, dy);
+            for (j = 0; j < s.pts.length; j++) {
+              if (!skyAt(s.pts[j], v, f)) return;
+              if (j) g.lineTo(SK.x, SK.y + off); else g.moveTo(SK.x, SK.y + off);
+            }
+            g.closePath();
           }
           g.fill();
         });
       }
     }
 
+    /* The floor, two px rows at a time. Each row is a straight line across the ground, d ahead along the
+       view; the texture (metres U across from its left edge, W along the path) is laid along it as a pattern
+       under the matching transform. The road bends, so on a row cutting across it at a slant (a guest
+       looking to the side) the bend is taken as straight from where the row crosses the road: the path is
+       exact there, and the error goes to the lawn, where nobody can see it. Looking straight ahead each row
+       is one distance and the floor is exact */
     function drawFloor(g, v) {
-      var F = M.F, hy = M.hy, H = M.H, W = M.W;
-      g.fillStyle = "#77a052";
+      var F = M.F, hy = M.hy, H = M.H, W = M.W, cx = M.cx;
+      var cs = v.cs, sn = v.sn, hd = v.hd, rh = 2;
+      g.fillStyle = floor.lawn;
       g.fillRect(0, hy, W, H - hy);
-      var rh = 2;
       for (var y = Math.max(0, Math.ceil(hy + 1)); y < H; y += rh) {
-        var dy = y + rh / 2 - hy;
+        var yc = y + rh / 2, dy = yc - hy;
         var d = v.y * F / dy;
         if (d > FAR) continue;
-        var z = v.z + d;
-        var k = F / d;                                   // px per metre across
-        var dz = d * d * rh / (v.y * F);                 // metres along per row
-        var off = roadX(z) - v.x - v.hd * d;
-        var dx = M.cx + (off - TEX_X) * k, dw = 2 * TEX_X * k;
-        var u0 = Math.max(0, -dx / dw), u1 = Math.min(1, (W - dx) / dw);
-        if (u1 <= u0) continue;
-        // which copy: across, one as fine as the screen; along, one as fine as the rows. Past FLOOR_BLUR_FROM
-        // metres both are made coarser by a blur that grows with the distance (a level more for every
-        // doubling, times FLOOR_BLUR), so the far path goes soft gradually. The levels are not whole numbers:
-        // each row is a mix of the four copies around them, so there is no step anywhere
+        // the row's middle is d ahead; along the row each px is ex metres, sideways to the view
+        var ex = d / F, b0 = d * cs, Z0 = v.z + b0, X0 = v.x + d * sn + hd * b0;
+        var zx = -ex * sn, xx = ex * cs + hd * zx;           // metres along the path and across, per px
+        var t = 0;
+        if (zx) for (var it = 0; it < 3; it++) {            // where the row crosses the road (px from the middle)
+          var Zt = Z0 + t * zx, f1 = xx - roadDX(Zt) * zx;
+          if (Math.abs(f1) < 1e-9) break;
+          t = Math.max(-cx, Math.min(W - cx, t - (X0 + t * xx - roadX(Zt)) / f1));
+        }
+        var Zs = Z0 + t * zx, rs = roadX(Zs), ss = roadDX(Zs);
+        var U0 = X0 - rs - ss * (Z0 - Zs) + TEX_X;
+        var Ux = xx - ss * zx, Wx = zx;                      // per px along the row
+        var e = d / dy;                                      // (metres nearer per px down the screen)
+        var Uy = -e * (sn + (hd - ss) * cs), Wy = -e * cs;   // per px down
+        // only the part of the row the texture covers (beyond it the ground is plain lawn)
+        var x0 = 0, x1 = W;
+        if (Math.abs(Ux) > 1e-9) {
+          var xa = cx - U0 / Ux, xb = cx + (2 * TEX_X - U0) / Ux, mg = Math.abs(Uy * rh / Ux) + 1;
+          x0 = Math.max(0, Math.floor(Math.min(xa, xb) - mg)); x1 = Math.min(W, Math.ceil(Math.max(xa, xb) + mg));
+        } else if (U0 < 0 || U0 > 2 * TEX_X) continue;
+        if (x1 <= x0) continue;
+        var det = Ux * Wy - Uy * Wx;
+        if (Math.abs(det) < 1e-12) continue;
+        // which copy: across and along the path, each as fine as the screen samples it (along a row, or from
+        // row to row: looking ahead the first is across and the second along, looking sideways the other way
+        // round). Past FLOOR_BLUR_FROM metres both are made coarser by a blur that grows with the distance (a
+        // level more for every doubling, times FLOOR_BLUR), so the far path goes soft gradually. The levels
+        // are not whole numbers: each row is a mix of the four copies around them, so there is no step anywhere
         var blur = d > FLOOR_BLUR_FROM ? FLOOR_BLUR * Math.log(d / FLOOR_BLUR_FROM) / Math.LN2 : 0;
-        var fy = Math.max(0, Math.min(FLOOR_LY, Math.log(TEX_PPM * dz / 1.1) / Math.LN2 - 0.5 + blur));
+        var su = Math.max(Math.abs(Ux), Math.abs(Uy) * rh * 0.643), sw = Math.max(Math.abs(Wx), Math.abs(Wy) * rh * 0.643);
+        var fx = Math.max(0, Math.min(FLOOR_LX, Math.log(TEX_PPM * su) / Math.LN2 + blur));
+        var fy = Math.max(0, Math.min(FLOOR_LY, Math.log(TEX_PPM * sw) / Math.LN2 + blur));
+        var lx = Math.floor(fx), ax = lx < FLOOR_LX ? fx - lx : 0;
         var ly = Math.floor(fy), ay = ly < FLOOR_LY ? fy - ly : 0;
-        var fx = Math.max(0, Math.min(ly, FLOOR_LX, Math.log(TEX_PPM / k) / Math.LN2 + blur));
-        var lx = Math.floor(fx), ax = fx - lx, zm = ((z % TEX_Z) + TEX_Z) % TEX_Z;
+        // the texture on the screen: screen px per metre of U (A, B) and of W (C, D), and where U = W = 0 is
+        var w0 = ((Z0 % TEX_Z) + TEX_Z) % TEX_Z;
+        var A = Wy / det, B = -Wx / det, C = -Uy / det, D = Ux / det;
+        var E = cx - A * U0 - C * w0, G = yc - B * U0 - D * w0;
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.beginPath();
+        g.rect(x0, y, x1 - x0, rh);
         // (laid one over another with these opacities they add up to the bilinear mix)
-        floorRow(g, floor[ly][lx], 1, zm, u0, u1, dx, dw, y, rh);
-        if (ax > 0.004) floorRow(g, floor[ly][lx + 1], ax, zm, u0, u1, dx, dw, y, rh);
+        floorFill(g, floorTex(ly, lx), 1, A, B, C, D, E, G);
+        if (ax > 0.004) floorFill(g, floorTex(ly, lx + 1), ax, A, B, C, D, E, G);
         if (ay > 0.004) {
-          floorRow(g, floor[ly + 1][lx], (1 - ax) * ay / (1 - ax * ay), zm, u0, u1, dx, dw, y, rh);
-          if (ax > 0.004) floorRow(g, floor[ly + 1][lx + 1], ax * ay, zm, u0, u1, dx, dw, y, rh);
+          floorFill(g, floorTex(ly + 1, lx), (1 - ax) * ay / (1 - ax * ay), A, B, C, D, E, G);
+          if (ax > 0.004) floorFill(g, floorTex(ly + 1, lx + 1), ax * ay, A, B, C, D, E, G);
         }
       }
+      g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalAlpha = 1;
     }
 
-    function floorRow(g, tex, alpha, zm, u0, u1, dx, dw, y, rh) {
-      var tw = tex.img.width, sy = Math.min(zm * tex.py, tex.img.height - 1);
+    // (the row's rectangle is already the path, in screen px: the transform set here only places the pattern)
+    function floorFill(g, tex, alpha, A, B, C, D, E, G) {
+      g.setTransform(A / tex.px, B / tex.px, C / tex.py, D / tex.py, E, G);
       g.globalAlpha = alpha;
-      g.drawImage(tex.img, u0 * tw, sy, (u1 - u0) * tw, 1, dx + u0 * dw, y, (u1 - u0) * dw, rh);
+      g.fillStyle = tex.pat;
+      g.fill();
+    }
+
+    // a copy of the floor, halved ly times along and lx across, as a pattern repeating along the path
+    function floorTex(ly, lx) {
+      var row = floor[ly], t = row[lx];
+      if (!t) {
+        var fi = floorTex(ly, lx - 1).img;
+        t = row[lx] = floorCopy(fi, fi.width / 2, fi.height);
+      }
+      if (!t.pat) t.pat = bg.createPattern(t.img, "repeat-y");
+      return t;
     }
 
     function floorHaze(g, v, p) {
@@ -1157,22 +1267,27 @@
 
     // a catenary of lights (and the wire) between two world points
     function lightString(g, v, x0, y0, z0, x1, y1, z1, sag, nb, light, fogA) {
-      var pts = [];
+      // (a guest looking to the side can have one end behind them: the wire breaks off there)
+      var pts = [], k0 = 0;
       for (var j = 0; j <= nb; j++) {
         var u = j / nb;
         var X = lerp(x0, x1, u), Y = lerp(y0, y1, u) - sag * 4 * u * (1 - u), Z = lerp(z0, z1, u);
         var q = proj(v, X, Y, Z);
-        if (!q) return;
-        pts.push(q.x, q.y, q.k);
+        if (q) { pts.push(q.x, q.y, q.k); if (!k0) k0 = q.k; } else pts.push(0, 0, 0);
       }
+      if (!k0) return;
       g.globalAlpha = fogA * 0.7;
       g.strokeStyle = "#2a2018";
-      g.lineWidth = Math.max(0.6, pts[2] * 0.008);
+      g.lineWidth = Math.max(0.6, k0 * 0.008);
       g.beginPath();
-      for (j = 0; j < pts.length; j += 3) { if (j) g.lineTo(pts[j], pts[j + 1]); else g.moveTo(pts[j], pts[j + 1]); }
+      for (j = 0; j < pts.length; j += 3) {
+        if (!pts[j + 2]) continue;
+        if (j && pts[j - 1]) g.lineTo(pts[j], pts[j + 1]); else g.moveTo(pts[j], pts[j + 1]);
+      }
       g.stroke();
       for (j = 3; j < pts.length - 3; j += 3) {
         var kk = pts[j + 2];
+        if (!kk) continue;
         g.globalAlpha = fogA;
         g.fillStyle = "#fff2c8";
         g.fillRect(pts[j] - kk * 0.012, pts[j + 1] - kk * 0.012, kk * 0.024 + 0.5, kk * 0.024 + 0.5);
@@ -1187,7 +1302,7 @@
       for (var j = 0; j <= nb; j++) {
         var u = j / nb;
         var q = proj(v, lerp(x0, x1, u), lerp(y0, y1, u) - sag * 4 * u * (1 - u), lerp(z0, z1, u));
-        if (!q) return;
+        if (!q) { last = null; continue; }
         var rad = Math.max(0.5, q.k * 0.032);
         if (last) {
           g.strokeStyle = j % 2 ? "#f39a1e" : "#ffc33a";
@@ -1200,10 +1315,11 @@
     }
 
     function drawThing(g, t, v, p, light) {
+      var rx = roadX(t.z);
       var d = t.z - v.z;
+      if (v.sn) d = Math.max(0, (rx + (t.x || 0) - v.x - v.hd * d) * v.sn + d * v.cs);   // (looking aside)
       var fa = 1 - 0.95 * fog(d);
       if (fa < 0.02) return;
-      var rx = roadX(t.z);
       var q;
       switch (t.k) {
         case "lamp":
@@ -1414,11 +1530,13 @@
       g.globalAlpha = 1;
     }
 
+    // stars all the way round (an angle round the horizon, a height as a slope), as many to the eye as before
     var stars = [];
-    (function () { var r = rng(8); for (var s = 0; s < 150; s++) stars.push([r() * 3.4 - 1.7, 0.03 + Math.pow(r(), 0.8) * 1.1, r() * 6.28, 0.6 + r() * 1.8, 0.5 + r()]); })();
+    (function () { var r = rng(8); for (var s = 0; s < 280; s++) { var st = skyDir(r() * 6.2832 - 3.1416, 0.03 + Math.pow(r(), 0.8) * 1.05); stars.push(st.concat([r() * 6.28, 0.6 + r() * 1.8, 0.5 + r()])); } })();
+    var MOON = flatDir(-0.42, 0.62);
 
     function drawSky(g, v, p, t) {
-      var F = M.F, hy = M.hy, shift = M.cx - v.hd * F;
+      var F = M.F, hy = M.hy, dir;
       g.globalCompositeOperation = "destination-over";
       // fireworks (baraat, varmala)
       if (p.fireworks > 0.02) {
@@ -1426,7 +1544,9 @@
         for (var b = Math.floor(t / 0.8) - 3; b <= Math.floor(t / 0.8); b++) {
           var r = rng(1000 + (b & 1023) * 7 + 3), age = t - b * 0.8 - r() * 0.3;
           if (age < 0 || age > 2.4) continue;
-          var bx = shift + (r() * 2.4 - 1.2) * F * 0.5, by = hy - (0.28 + r() * 0.55) * F * 0.6;
+          dir = flatDir((r() * 2.4 - 1.2) * 0.5, (0.28 + r() * 0.55) * 0.6);
+          if (!skyAt(dir, v, 1)) continue;
+          var bx = SK.x, by = SK.y;
           var col = cols[(r() * cols.length) | 0], rad = (0.1 + r() * 0.08) * F;
           var spread = 1 - Math.exp(-age * 2.6), fade = Math.pow(1 - age / 2.4, 1.6) * p.fireworks;
           for (var q = 0; q < 34; q++) {
@@ -1443,7 +1563,8 @@
       // moon and stars at night, the sun by day
       var night = clamp01(p.night * 1.3 - 0.2);
       if (night > 0.02) {
-        var mx = shift - 0.42 * F, my = hy - 0.62 * F;
+        var mx = -1e4, my = 0;
+        if (skyAt(MOON, v, 1)) { mx = SK.x; my = SK.y; }
         g.globalAlpha = night;
         g.fillStyle = "#fff6dc";
         g.beginPath(); g.arc(mx, my, 0.035 * F, 0, 6.2832); g.fill();
@@ -1453,18 +1574,21 @@
       if (p.stars > 0.02) {
         for (var s2 = 0; s2 < stars.length; s2++) {
           var st = stars[s2];
-          var tw = 0.55 + 0.45 * Math.sin(t * st[3] + st[2]);
-          g.globalAlpha = p.stars * tw * 0.9;
-          var sx = shift + st[0] * F, sy = hy - st[1] * F;
+          if (!skyAt(st, v, 1)) continue;
+          var sx = SK.x, sy = SK.y;
           if (sx < -4 || sx > M.W + 4 || sy < -4) continue;
-          var sz = st[4] * M.dpr;
+          var tw = 0.55 + 0.45 * Math.sin(t * st[5] + st[4]);
+          g.globalAlpha = p.stars * tw * 0.9;
+          var sz = st[6] * M.dpr;
           g.fillStyle = "#fff";
           g.fillRect(sx, sy, sz, sz);
         }
       }
       var day = 1 - clamp01(p.night * 1.6);
       if (day > 0.02) {
-        var sunH = lerp(0.5, 0.1, clamp01(p.warm * 1.4)), sx2 = shift + 0.45 * F, sy2 = hy - sunH * F;
+        var sunH = lerp(0.5, 0.1, clamp01(p.warm * 1.4)), sx2 = -1e4, sy2 = 0;
+        dir = flatDir(0.45, sunH);
+        if (skyAt(dir, v, 1)) { sx2 = SK.x; sy2 = SK.y; }
         g.globalAlpha = day;
         var sg = 1.1 * F;
         g.drawImage(glowWarm, sx2 - sg / 2, sy2 - sg / 2, sg, sg);
@@ -1494,8 +1618,10 @@
         var dz = ((o[2] - v.z * 0.999) % 26 + 26) % 26 + 0.6;
         var y = o[1] - ((t * 0.22 * o[4]) % 3.4);
         if (y < 0.1) y += 3.4;
-        var X = v.x + v.hd * dz + o[0] + Math.sin(t * 0.7 + o[3]) * 0.3;
-        var q = proj(v, X, y, v.z + dz);
+        // (the field turns with the guest's eyes: dz ahead of them, l to the side)
+        var l = o[0] + Math.sin(t * 0.7 + o[3]) * 0.3;
+        var mb = dz * v.cs - l * v.sn, ma = dz * v.sn + l * v.cs;
+        var q = proj(v, v.x + ma + v.hd * mb, y, v.z + mb);
         if (!q) continue;
         var edge = Math.min(1, dz / 2.2) * Math.min(1, (26.6 - dz) / 6);
         if (fire > 0.05 && m % 2) {
@@ -1517,6 +1643,25 @@
       return true;
     }
 
+    // things[lo..hi), the farthest first. Looking down the path that is their order along it; looking to the
+    // side it is their depth along the view (a tree off to the side can be nearer than a lamp further up)
+    var order = [];
+    function drawThings(g, v, p, light, lo, hi) {
+      var k;
+      if (!v.sn) {
+        for (k = hi - 1; k >= lo; k--) drawThing(g, things[k], v, p, light);
+        return;
+      }
+      order.length = 0;
+      for (k = lo; k < hi; k++) {
+        var t = things[k], b = t.z - v.z;
+        t.dv = (roadX(t.z) + (t.x || 0) - v.x - v.hd * b) * v.sn + b * v.cs;
+        order.push(t);
+      }
+      order.sort(function (a, b) { return b.dv - a.dv; });
+      for (k = 0; k < order.length; k++) drawThing(g, order[k], v, p, light);
+    }
+
     /* one frame. ahead: the gate the camera walks towards; passing: a gate the camera is walking through
        (or -1); walk: 0 standing at a gate, 1 out on the road */
     function draw(v, t, ahead, passing, walk) {
@@ -1533,8 +1678,9 @@
       drawSkyline(g, v, p);
       drawFloor(g, v);
       floorHaze(g, v, p);
-      var i0 = firstAt(v.z + NEAR), i1 = firstAt(v.z + SPRITE_FAR), iS = firstAt(zSplit);
-      for (var k = i1 - 1; k >= Math.max(i0, iS); k--) drawThing(g, things[k], v, p, light);
+      // (a guest looking to the side also sees what stands beside them, and a little behind)
+      var i0 = firstAt(v.z + (v.sn ? -SPRITE_BEHIND : NEAR)), i1 = firstAt(v.z + SPRITE_FAR), iS = firstAt(zSplit);
+      drawThings(g, v, p, light, Math.max(i0, iS), i1);
       g.globalAlpha = 1;
       tint(g, p);
       flushGlows(g);
@@ -1546,7 +1692,7 @@
       g.globalAlpha = 1;
       g.clearRect(0, 0, M.W, M.H);
       if (ahead >= 0) drawGate(g, v, ahead, 1 - 0.9 * fog(zGate[ahead] - v.z), light);
-      for (k = Math.min(iS, i1) - 1; k >= i0; k--) drawThing(g, things[k], v, p, light);
+      drawThings(g, v, p, light, i0, Math.min(iS, i1));
       if (passing >= 0 && passing !== ahead) drawGate(g, v, passing, 1, light);
       g.globalAlpha = 1;
       tint(g, p);
@@ -1575,6 +1721,7 @@
       makeSigns: makeSigns,
       zGate: zGate,
       D0: function () { return M.D0; },
+      focal: function () { return M.F / M.dpr; },     // (CSS px: a drag of this many turns the view a radian)
       fog: fog,
       roadX: roadX,
       sprites: S            // (for the preview's sprite sheet)
