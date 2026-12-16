@@ -832,6 +832,136 @@
     });
   }
 
+  /* the resort's own entrance, across the path half-way to the invitation: two stout marble pillars topped with
+     chhatris, a deep fascia carrying the name of the resort, and an ogee crown. It is one flat picture of the
+     front (and a plainer one of the back, so no lettering is ever seen reversed), drawn in metres from the foot
+     of the gate's middle: RG.half is the opening's half-width, RG.pw a pillar's width, RG.beam the height the
+     fascia starts at and RG.fas how deep it is; the crown stands on the fascia, RG.cw half as wide as it is */
+  var RG = { half: 3.3, pw: 1.15, beam: 3.85, fas: 1.6, cw: 2.7, w: 10.4, h: 7.9 };
+  RG.top = RG.beam + RG.fas;
+  // the right-hand curve of the crown, from its foot (t = 0) up to where it turns in towards the tip (t = 1):
+  // [x, height above the fascia]
+  function crownAt(t) {
+    var u = 1 - t, cw = RG.cw;
+    return [u * u * u * cw + 3 * u * u * t * cw + 3 * u * t * t * 1.0 + t * t * t * 0.3,
+            3 * u * u * t * 0.8 + 3 * u * t * t * 0.95 + t * t * t * 1.45];
+  }
+  // where the strings of fairy lights hang on it: [x, height] from the ground (the left half is the mirror)
+  var RG_BULBS = (function () {
+    var b = [], x, t;
+    for (x = -RG.half - RG.pw; x <= RG.half + RG.pw + 0.01; x += 0.46) b.push([x, RG.top + 0.04]);
+    for (t = 0.12; t < 1.01; t += 0.176) { var c = crownAt(t); b.push([c[0], RG.top + c[1] + 0.05], [-c[0], RG.top + c[1] + 0.05]); }
+    b.push([0, RG.top + 1.8]);
+    return b;
+  })();
+
+  function makeResortGate(front) {
+    var IV = "#f5eddf", IV_SH = "#d6c8ae", GOLD = "#c99a3e", WINE = "#6a1e2e";
+    var HW = RG.half, PW = RG.pw, BB = RG.beam, FT = RG.top, OUT = HW + PW, CW = RG.cw;
+    return sheet(RG.w, RG.h, front ? 150 : 56, function (g) {
+      function dot(x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); }
+      // the pillars, each with a stepped plinth, an inlaid panel of vine and flowers, a capital and a chhatri
+      [-1, 1].forEach(function (sd) {
+        var l = sd < 0 ? -OUT : HW, cc = l + PW / 2;
+        var m = grad(g, l, l + PW, [[0, IV_SH], [0.38, IV], [0.72, "#fffaf0"], [1, IV_SH]]);
+        g.fillStyle = m;
+        g.fillRect(l - 0.14, -0.3, PW + 0.28, 0.3);
+        g.fillRect(l - 0.06, -0.62, PW + 0.12, 0.34);
+        g.fillRect(l, -FT, PW, FT - 0.6);
+        g.fillStyle = GOLD; g.fillRect(l - 0.06, -0.64, PW + 0.12, 0.03);
+        g.fillStyle = "rgba(120,90,50,.1)";
+        for (var f = 1; f < 5; f++) g.fillRect(l + f * PW / 5 - 0.01, -(FT - 0.3), 0.02, FT - 1.1);
+        g.strokeStyle = GOLD; g.lineWidth = 0.022;
+        g.strokeRect(l + 0.17, -(FT - 0.45), PW - 0.34, FT - 1.55);
+        for (var yy = 0.95; yy < FT - 0.7; yy += 0.17) {
+          dot(cc + Math.sin(yy * 5) * PW * 0.18, -yy, 0.03, Math.round(yy / 0.17) % 2 ? "#b8324a" : "#3f7a3a");
+        }
+        // capital
+        g.fillStyle = m; g.fillRect(l - 0.1, -(FT + 0.22), PW + 0.2, 0.22);
+        g.fillStyle = GOLD; g.fillRect(l - 0.1, -(FT + 0.22), PW + 0.2, 0.03); g.fillRect(l - 0.1, -(FT + 0.05), PW + 0.2, 0.025);
+        // the chhatri: four little columns, a cornice, a dome and a gold finial
+        var cb = -(FT + 0.22);
+        g.fillStyle = m; g.fillRect(cc - 0.62, cb - 0.1, 1.24, 0.1);
+        g.fillStyle = "rgba(90,60,40,.4)"; g.fillRect(cc - 0.52, cb - 0.72, 1.04, 0.62);
+        g.fillStyle = m;
+        [-0.5, -0.17, 0.17, 0.5].forEach(function (cx) { g.fillRect(cc + cx - 0.035, cb - 0.72, 0.07, 0.62); });
+        g.beginPath(); g.moveTo(cc - 0.7, cb - 0.72); g.lineTo(cc + 0.7, cb - 0.72); g.lineTo(cc + 0.56, cb - 0.84); g.lineTo(cc - 0.56, cb - 0.84); g.closePath(); g.fill();
+        g.beginPath(); g.moveTo(cc - 0.5, cb - 0.84);
+        g.bezierCurveTo(cc - 0.62, cb - 1.2, cc - 0.14, cb - 1.3, cc, cb - 1.62);
+        g.bezierCurveTo(cc + 0.14, cb - 1.3, cc + 0.62, cb - 1.2, cc + 0.5, cb - 0.84); g.closePath(); g.fill();
+        g.fillStyle = GOLD; g.fillRect(cc - 0.012, cb - 1.95, 0.024, 0.34);
+        dot(cc, cb - 1.7, 0.05, GOLD);
+        // a strand of marigolds down the pillar's inner edge
+        for (var b = 0, by = FT - 0.25; by > 0.95; b++, by -= 0.07) dot(sd * HW - sd * 0.045, -by, 0.034, b % 2 ? "#f39a1e" : "#ffc33a");
+      });
+
+      // the fascia across the top of the opening, with a gold edge, a row of rosettes, and the board
+      var FL = OUT + 0.12;
+      g.fillStyle = grad(g, -FL, FL, [[0, IV_SH], [0.5, "#fffaf0"], [1, IV_SH]]);
+      g.fillRect(-FL, -FT, 2 * FL, RG.fas);
+      g.fillStyle = GOLD; g.fillRect(-FL, -FT, 2 * FL, 0.05); g.fillRect(-FL, -BB - 0.05, 2 * FL, 0.05);
+      for (var rx = -FL + 0.2; rx < FL - 0.1; rx += 0.3) {
+        dot(rx, -FT + 0.13, 0.04, GOLD);
+        dot(rx, -FT + 0.13, 0.018, "#b8324a");
+      }
+      var px = -(HW - 0.1), pw = 2 * (HW - 0.1), py = -(FT - 0.25), ph = RG.fas - 0.36;
+      g.fillStyle = WINE; round(g, px, py, pw, ph, 0.07); g.fill();
+      g.strokeStyle = GOLD; g.lineWidth = 0.02; round(g, px + 0.07, py + 0.07, pw - 0.14, ph - 0.14, 0.05); g.stroke();
+      [[px + 0.2, py + 0.2], [px + pw - 0.2, py + 0.2], [px + 0.2, py + ph - 0.2], [px + pw - 0.2, py + ph - 0.2]].forEach(function (c) { dot(c[0], c[1], 0.035, GOLD); });
+      if (front) {
+        g.textAlign = "center"; g.textBaseline = "alphabetic";
+        function spaced(s) { return s.split("").join(" "); }
+        g.fillStyle = "#e9c874";
+        g.font = '700 0.125px "HA Ornate", Georgia, serif';
+        g.fillText(spaced("WELCOME TO"), 0, py + 0.3);
+        fitText(g, "Atharva Greens Resort", '400 {s}px "HA Script", "Snell Roundhand", cursive', 0.66, pw - 0.9);
+        g.fillStyle = "rgba(24,4,10,.55)"; g.fillText("Atharva Greens Resort", 0.014, py + 0.83 + 0.016);
+        g.fillStyle = "#fbe9b4"; g.fillText("Atharva Greens Resort", 0, py + 0.83);
+        g.fillStyle = "#e9c874";
+        g.font = '700 0.14px "HA Ornate", Georgia, serif';
+        g.fillText(spaced("REWA"), 0, py + ph - 0.17);
+        [-1, 1].forEach(function (sd) {
+          var dx = sd * 0.62, dy = py + ph - 0.2;
+          g.beginPath(); g.moveTo(dx, dy - 0.05); g.lineTo(dx + 0.05, dy); g.lineTo(dx, dy + 0.05); g.lineTo(dx - 0.05, dy); g.closePath(); g.fill();
+          g.fillRect(Math.min(dx + sd * 0.1, dx + sd * 0.7), dy - 0.006, 0.6, 0.012);
+        });
+      }
+      // marigolds draped under the fascia, strands hanging from them
+      for (var sb = 0; sb <= 80; sb++) {
+        var u = sb / 80;
+        dot(lerp(-HW, HW, u), -(BB - 0.04 - 0.3 * 4 * u * (1 - u)), 0.045, sb % 2 ? "#f39a1e" : "#ffc33a");
+      }
+      for (var hs = -HW + 0.2; hs < HW - 0.1; hs += 0.26) {
+        var uu = (hs + HW) / (2 * HW), top = BB - 0.04 - 0.3 * 4 * uu * (1 - uu), len = 0.25 + 0.3 * Math.abs(Math.sin(hs * 7));
+        for (var q = 0, yq = top - 0.07; yq > top - len; q++, yq -= 0.065) dot(hs, -yq, 0.028, q % 2 ? "#f39a1e" : "#ffc33a");
+      }
+
+      // the ogee crown above the fascia, with a medallion and a gold finial
+      g.beginPath();
+      g.moveTo(-CW, -FT);
+      var c0 = crownAt(1), n = 10, i, c;
+      for (i = 1; i <= n; i++) { c = crownAt(i / n); g.lineTo(-c[0], -FT - c[1]); }
+      g.quadraticCurveTo(0, -FT - 1.65, 0, -FT - 1.75);
+      g.quadraticCurveTo(0, -FT - 1.65, c0[0], -FT - c0[1]);
+      for (i = n - 1; i >= 0; i--) { c = crownAt(i / n); g.lineTo(c[0], -FT - c[1]); }
+      g.closePath();
+      g.fillStyle = grad(g, -CW, CW, [[0, IV_SH], [0.5, "#fffaf0"], [1, IV_SH]]); g.fill();
+      g.strokeStyle = GOLD; g.lineWidth = 0.05; g.stroke();
+      dot(0, -FT - 0.66, 0.38, GOLD);
+      dot(0, -FT - 0.66, 0.33, WINE);
+      g.strokeStyle = "#e9c874"; g.lineWidth = 0.014; g.beginPath(); g.arc(0, -FT - 0.66, 0.285, 0, 6.2832); g.stroke();
+      if (front) {
+        g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fbe9b4";
+        fitText(g, "H & A", '400 {s}px "HA Script", "Snell Roundhand", cursive', 0.3, 0.5);
+        g.fillText("H & A", 0, -FT - 0.66 + 0.1);
+      } else dot(0, -FT - 0.66, 0.06, GOLD);
+      g.fillStyle = GOLD;
+      g.fillRect(-0.012, -FT - 2.15, 0.024, 0.4);
+      dot(0, -FT - 1.86, 0.06, GOLD);
+      g.beginPath(); g.ellipse(0, -FT - 1.76, 0.1, 0.028, 0, 0, 6.2832); g.fill();
+    });
+  }
+
   function round(g, x, y, w, h, r) {
     g.beginPath();
     g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
@@ -938,6 +1068,9 @@
     var n = venues.length;
     var zGate = [0], len = opts.lengths;
     for (var i = 0; i < n - 1; i++) zGate.push(zGate[i] + len[i]);
+    // the resort's entrance stands half-way along the first walk, where the road is at its widest swing and
+    // runs dead straight, so the gate stands square across it
+    var zResort = zGate[0] + len[0] * 0.5, rgate = null, rgateFonts = false;
     var pals = venues.map(function (v) { return palette(v.id); });
 
     var floor = makeFloor();
@@ -983,6 +1116,7 @@
         for (var g = 0; g < n; g++) if (z > zGate[g] - CLEAR_BEFORE && z < zGate[g] + CLEAR_AFTER) return false;
         return z < zGate[n - 1] + BEYOND;
       }
+      function atResort(z) { return Math.abs(z - zResort) < 2.6; }
       var end = zGate[n - 1] + BEYOND;
       for (var z = 3; z < end; z += LAMP_EVERY) {
         if (clear(z)) {
@@ -992,15 +1126,15 @@
         if (clear(z + 3)) things.push({ k: "urn", x: -LAMP_X, z: z + 3 }, { k: "urn", x: LAMP_X, z: z + 3 });
         if (clear(z) && clear(z + LAMP_EVERY)) things.push({ k: "garland", z: z + LAMP_EVERY / 2, z0: z, z1: z + LAMP_EVERY });
         // one cypress spire behind each urn, so the avenue reads as a rhythm rather than a hedge
-        if (clear(z + 3)) things.push({ k: "cypress", x: -2.55, z: z + 3.4 }, { k: "cypress", x: 2.55, z: z + 3.4 });
+        if (clear(z + 3) && Math.abs(z + 3.4 - zResort) > 5.2) things.push({ k: "cypress", x: -2.55, z: z + 3.4 }, { k: "cypress", x: 2.55, z: z + 3.4 });
       }
       for (z = 6; z < end; z += 12) {
-        if (clear(z)) things.push({ k: "palm", x: -4.6 - r() * 0.8, z: z });
-        if (clear(z + 6)) things.push({ k: "palm", x: 4.6 + r() * 0.8, z: z + 6 });
+        if (clear(z) && !atResort(z)) things.push({ k: "palm", x: -4.6 - r() * 0.8, z: z });
+        if (clear(z + 6) && !atResort(z + 6)) things.push({ k: "palm", x: 4.6 + r() * 0.8, z: z + 6 });
       }
       for (z = 4; z < end; z += 9) {
         var sd = r() < 0.5 ? -1 : 1;
-        if (clear(z)) things.push({ k: "bush", x: sd * (3.3 + r() * 0.4), z: z });
+        if (clear(z) && !atResort(z)) things.push({ k: "bush", x: sd * (3.3 + r() * 0.4), z: z });
       }
       for (z = 2; z < end; z += 3.2 + r() * 3) {
         things.push({ k: "tree", t: (r() * 3) | 0, x: (r() < 0.5 ? -1 : 1) * (7.5 + r() * 9), z: z });
@@ -1016,6 +1150,7 @@
         var ux = FRAME_W / 2 + GATE_SIDE + 0.78;
         things.push({ k: "gateurn", x: -ux, z: zGate[gi] - 0.35, gate: gi }, { k: "gateurn", x: ux, z: zGate[gi] - 0.35, gate: gi });
       }
+      if (n > 1) things.push({ k: "resortgate", x: 0, z: zResort });
       things.sort(function (a, b) { return a.z - b.z; });
     })();
 
@@ -1374,6 +1509,56 @@
           var sg = signs[t.to];
           if (sg) sprite(g, sg, v, rx + t.x, t.z, 1, fa);
           break;
+        case "resortgate":
+          if (rgate) {
+            facade(g, v, t.z >= v.z ? rgate.front : rgate.back, rx, t.z, fa);
+            for (var bi = 0; bi < RG_BULBS.length; bi++) {
+              q = proj(v, rx + RG_BULBS[bi][0], RG_BULBS[bi][1], t.z);
+              if (q) addGlow(glowBulb, q.x, q.y, q.k * (0.1 + 0.14 * light), (0.25 + 0.75 * light) * fa);
+            }
+          }
+          break;
+      }
+    }
+
+    /* a flat picture standing upright across the road at Z, centred on X with its foot on the ground (the
+       resort's gate). Looking straight down the road it is one drawImage; with the head turned it is drawn in
+       thin vertical strips, each as wide and tall as that bit of the picture is on screen (a vertical picture
+       stays vertical, so a strip needs nothing more) */
+    function facade(g, v, tex, X, Z, alpha) {
+      var wm = tex.w, hm = tex.h, b = Z - v.z, img, l, h, q;
+      g.globalAlpha = alpha;
+      if (!v.sn) {
+        q = proj(v, X, 0, Z);
+        if (!q) return;
+        var w = wm * q.k;
+        h = hm * q.k;
+        if (q.x + w / 2 < 0 || q.x - w / 2 > M.W || q.y - h > M.H || q.y < 0) return;
+        img = tex.img;
+        for (l = 1; l < tex.mips.length && tex.mips[l].height >= h; l++) img = tex.mips[l];
+        g.drawImage(img, q.x - w / 2, q.y - h, w, h);
+        return;
+      }
+      // the depth along the view of the picture's left edge, and how it grows across it
+      var a0 = X - wm / 2 - v.x - v.hd * b, d0 = a0 * v.sn + b * v.cs, dd = wm * v.sn, lim = NEAR * 2, u0 = 0, u1 = 1;
+      if (dd > 0) u0 = Math.max(0, (lim - d0) / dd);
+      else if (dd < 0) u1 = Math.min(1, (lim - d0) / dd);
+      else if (d0 < lim) return;
+      if (u1 - u0 < 1e-4) return;
+      function sx(u) { return M.cx + ((a0 + u * wm) * v.cs - b * v.sn) * M.F / (d0 + u * dd); }
+      var xa = sx(u0), xb = sx(u1);
+      if (Math.max(xa, xb) < 0 || Math.min(xa, xb) > M.W) return;
+      var N = Math.max(12, Math.min(320, Math.ceil(Math.abs(xb - xa) / 3))), prev = xa, ua = u0;
+      for (var j = 1; j <= N; j++) {
+        var ub = u0 + (u1 - u0) * j / N, xe = sx(ub), lo = Math.min(prev, xe), hi = Math.max(prev, xe);
+        if (hi >= 0 && lo <= M.W) {
+          var k = M.F / (d0 + (ua + ub) / 2 * dd);
+          h = hm * k;
+          img = tex.img;
+          for (l = 1; l < tex.mips.length && tex.mips[l].height >= h; l++) img = tex.mips[l];
+          g.drawImage(img, ua * img.width, 0, (ub - ua) * img.width, img.height, lo, M.hy + v.y * k - h, hi - lo + 0.6, h);
+        }
+        prev = xe; ua = ub;
       }
     }
 
@@ -1711,6 +1896,12 @@
 
     function makeSigns() {
       for (var s = 1; s < n; s++) signs[s] = makeSign(venues[s].title, venues[s].place);
+      // (the gate has lettering too: drawn once the fonts are in, and again if they were not yet)
+      var inFont = !doc.fonts || !doc.fonts.check || doc.fonts.check('400 20px "HA Script"');
+      if (!rgate || (inFont && !rgateFonts)) {
+        rgate = { front: mipmap(makeResortGate(true)), back: mipmap(makeResortGate(false)) };
+        rgateFonts = inFont;
+      }
     }
 
     return {
@@ -1720,6 +1911,7 @@
       gateScreen: gateScreen,
       makeSigns: makeSigns,
       zGate: zGate,
+      zResort: zResort,
       D0: function () { return M.D0; },
       focal: function () { return M.F / M.dpr; },     // (CSS px: a drag of this many turns the view a radian)
       fog: fog,

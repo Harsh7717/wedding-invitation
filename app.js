@@ -417,13 +417,6 @@
       var ht = hint.querySelector(".hint-touch"), hm = hint.querySelector(".hint-mouse");
       if (ht) ht.textContent = "Swipe up to walk";
       if (hm) hm.textContent = "Scroll to walk";
-      // ...and a second line: how to look about
-      [["hint-touch", "swipe sideways to look around"], ["hint-mouse", "drag to look around"]].forEach(function (l) {
-        var el = doc.createElement("span");
-        el.className = l[0] + " hint-look";
-        el.textContent = l[1];
-        hint.appendChild(el);
-      });
     }
 
     var rail = doc.querySelector(".rail");
