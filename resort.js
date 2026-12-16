@@ -73,7 +73,7 @@
   var FLOOR_LX = 5, FLOOR_LY = 8;         // how many times the floor is halved across and along, for far rows
   var FLOOR_BLUR_FROM = 4, FLOOR_BLUR = 1.5;   // the far path starts going soft here (m), and how fast
 
-  function makeFloor() {
+  function makeFloor(plain) {
     var W = TEX_X * 2 * TEX_PPM, H = TEX_Z * TEX_PPM;
     var c = canvasOf(W, H), g = c.getContext("2d");
     var r = rng(4242);
@@ -108,6 +108,28 @@
         g.fillRect(sd > 0 ? x0 + w - 1.3 * TS : x0, y0, 1.3 * TS, h);
       });
     }
+    if (plain) {
+      // no runner before the resort's gate: the sandstone is laid right across, with a few petals fallen on it
+      for (var row2 = 0; row2 < 8; row2++) {
+        [-0.56, 0].forEach(function (tx) {
+          var x0 = X(tx), w = 0.56 * TEX_PPM, y0 = row2 * 0.75 * TEX_PPM, h = 0.75 * TEX_PPM;
+          var v = r();
+          g.fillStyle = v < 0.5 ? "rgba(255,250,236," + (0.1 + r() * 0.25).toFixed(2) + ")" : "rgba(150,110,60," + (0.04 + r() * 0.1).toFixed(2) + ")";
+          g.fillRect(x0, y0, w, h);
+          g.fillStyle = "rgba(140,104,62,.5)";
+          g.fillRect(x0, y0, w, 1.3 * TS);
+          g.fillRect(x0, y0, 1.3 * TS, h);
+        });
+      }
+      var pcols2 = ["#e8546f", "#f58aa0", "#ffffff", "#f6a21c", "#ffd0da"];
+      for (var p2 = 0; p2 < 70; p2++) {
+        var qx = (r() + r() - 1) * 1.1 * TEX_PPM + X(0), qy = r() * (H - 8 * TS) + 4 * TS;
+        g.save(); g.translate(qx, qy); g.rotate(r() * 3.14);
+        g.fillStyle = pcols2[(r() * pcols2.length) | 0];
+        g.beginPath(); g.ellipse(0, 0, (1.1 + r() * 0.7) * TS, (0.6 + r() * 0.35) * TS, 0, 0, 6.2832); g.fill();
+        g.restore();
+      }
+    } else {
     // the runner
     g.fillStyle = "#7c1a2c"; g.fillRect(X(-0.5), 0, TEX_PPM, H);
     // a soft pile rather than stripes (fine stripes beat against the rows of the floor and band)
@@ -142,6 +164,8 @@
       g.globalAlpha = 0.25; g.fillStyle = "#5a0d1e";          // a hint of shadow on the far edge
       g.beginPath(); g.ellipse(0, pb * 0.45, pa * 0.9, pb * 0.4, 0, 0, 6.2832); g.fill();
       g.restore();
+    }
+
     }
 
     // marble kerbs and the flower beds
@@ -832,67 +856,82 @@
     });
   }
 
-  /* the resort's own entrance, across the path half-way to the invitation: two stout marble pillars topped with
-     chhatris, a deep fascia carrying the name of the resort, and an ogee crown. It is one flat picture of the
-     front (and a plainer one of the back, so no lettering is ever seen reversed), drawn in metres from the foot
-     of the gate's middle: RG.half is the opening's half-width, RG.pw a pillar's width, RG.beam the height the
-     fascia starts at and RG.fas how deep it is; the crown stands on the fascia, RG.cw half as wide as it is */
-  var RG = { half: 4.0, pw: 1.25, beam: 3.85, fas: 1.8, cw: 3.4, wall: 7.4, w: 25.6, h: 8.2 };
+  /* the resort's own entrance, across the path half-way to the invitation: a heritage-style main gate of warm
+     sandstone, two stout pillars carrying brass lanterns under stepped caps, a deep fascia with the resort's
+     name on a wine board, a low parapet with the couple's plaque, boundary walls running off both sides and
+     the two leaves of an iron gate thrown open. It is one flat picture of the front (and a plainer one of the
+     back, so no lettering is ever seen reversed), drawn in metres from the foot of the gate's middle: RG.half
+     is the opening's half-width, RG.pw a pillar's width, RG.beam the height the fascia starts at and RG.fas
+     how deep it is */
+  var RG = { half: 4.0, pw: 1.3, beam: 3.85, fas: 1.8, wall: 7.4, w: 25.6, h: 7.8 };
   RG.top = RG.beam + RG.fas;
-  // the right-hand curve of the crown, from its foot (t = 0) up to where it turns in towards the tip (t = 1):
-  // [x, height above the fascia]
-  function crownAt(t) {
-    var u = 1 - t, cw = RG.cw;
-    return [u * u * u * cw + 3 * u * u * t * cw + 3 * u * t * t * 1.0 + t * t * t * 0.3,
-            3 * u * u * t * 0.8 + 3 * u * t * t * 0.95 + t * t * t * 1.45];
-  }
-  // where the strings of fairy lights hang on it: [x, height] from the ground (the left half is the mirror)
+  RG.lantern = RG.top + 1.15;             // height of the middle of a pillar's lantern
+  // where the strings of fairy lights hang on it, and the lanterns glow: [x, height] from the ground
   var RG_BULBS = (function () {
-    var b = [], x, t;
-    for (x = -RG.half - RG.pw; x <= RG.half + RG.pw + 0.01; x += 0.46) b.push([x, RG.top + 0.04]);
-    for (t = 0.12; t < 1.01; t += 0.176) { var c = crownAt(t); b.push([c[0], RG.top + c[1] + 0.05], [-c[0], RG.top + c[1] + 0.05]); }
-    b.push([0, RG.top + 1.8]);
+    var b = [], x;
+    for (x = -RG.half - RG.pw; x <= RG.half + RG.pw + 0.01; x += 0.46) b.push([x, RG.top + 0.2]);
+    [-1, 1].forEach(function (sd) {
+      var lx = sd * (RG.half + RG.pw / 2);
+      b.push([lx, RG.lantern], [lx, RG.lantern], [lx, RG.lantern]);
+    });
     return b;
   })();
 
   function makeResortGate(front) {
-    var IV = "#f5eddf", IV_SH = "#d6c8ae", GOLD = "#c99a3e", WINE = "#6a1e2e";
-    var HW = RG.half, PW = RG.pw, BB = RG.beam, FT = RG.top, OUT = HW + PW, CW = RG.cw;
+    var STONE = "#d8b88a", STONE_D = "#b08a58", STONE_L = "#ecd5ab", SH = "#b99565";
+    var GOLD = "#c99a3e", WINE = "#6a1e2e", IRON = "#1d1a1c";
+    var HW = RG.half, PW = RG.pw, BB = RG.beam, FT = RG.top, OUT = HW + PW;
+    var sd0 = 7;
+    function rnd() { sd0 = (sd0 * 16807) % 2147483647; return sd0 / 2147483647; }
     return sheet(RG.w, RG.h, front ? 100 : 40, function (g) {
       function dot(x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); }
-      // the boundary wall running off to either side, with arched niches and a post at its far end
+      // a block of dressed sandstone: shaded across, in courses with staggered joints
+      function stone(x, y, w, h) {   // y is the top, going up as negative; h is the height
+        g.fillStyle = grad(g, x, x + w, [[0, SH], [0.3, STONE], [0.72, STONE_L], [1, SH]]);
+        g.fillRect(x, y, w, h);
+        g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+        var row = 0;
+        for (var yy = y + h; yy > y; yy -= 0.3, row++) {
+          g.fillStyle = "rgba(90,60,30,.3)"; g.fillRect(x, yy - 0.006, w, 0.013);
+          for (var jx = x + (row % 2 ? 0.25 : 0.7); jx < x + w; jx += 0.9) { g.fillRect(jx, yy - 0.3, 0.012, 0.3); }
+          if (rnd() < 0.5) { g.fillStyle = "rgba(255,240,210," + (0.05 + rnd() * 0.1).toFixed(2) + ")"; g.fillRect(x + rnd() * w * 0.6, yy - 0.3, w * 0.4, 0.3); }
+        }
+        g.restore();
+      }
+
+      // the boundary wall running off to either side: stone, a coping, recessed panels, an end pier
       var WL = OUT + RG.wall, WH = 2.3;
       [-1, 1].forEach(function (sd) {
         var x0 = sd < 0 ? -WL : OUT, ww = WL - OUT;
-        g.fillStyle = grad(g, x0, x0 + ww, [[0, IV_SH], [0.5, IV], [1, IV_SH]]);
-        g.fillRect(x0, -WH, ww, WH);
-        g.fillStyle = "#cdb98f"; g.fillRect(x0, -0.5, ww, 0.5);
-        g.fillStyle = GOLD; g.fillRect(x0, -0.53, ww, 0.03); g.fillRect(x0, -WH, ww, 0.04);
-        g.fillStyle = "#fffaf0"; g.fillRect(x0 - 0.05, -(WH + 0.16), ww + 0.1, 0.16);
-        g.fillStyle = GOLD; g.fillRect(x0 - 0.05, -(WH + 0.16), ww + 0.1, 0.025);
-        var nn = Math.floor((ww - 0.8) / 1.5), sp = (ww - 0.8) / nn;
+        stone(x0, -WH, ww, WH);
+        g.fillStyle = STONE_D; g.fillRect(x0, -0.5, ww, 0.5);
+        g.fillStyle = GOLD; g.fillRect(x0, -0.53, ww, 0.03);
+        g.fillStyle = STONE_L; g.fillRect(x0 - 0.05, -(WH + 0.18), ww + 0.1, 0.18);
+        g.fillStyle = GOLD; g.fillRect(x0 - 0.05, -(WH + 0.18), ww + 0.1, 0.025);
+        var nn = Math.floor((ww - 0.8) / 1.7), sp = (ww - 0.8) / nn;
         for (var k = 0; k < nn; k++) {
-          var nx = x0 + 0.4 + k * sp + sp / 2 - 0.4;
-          g.fillStyle = "rgba(110,76,48,.2)";
-          g.beginPath(); g.moveTo(nx, -0.85); g.lineTo(nx, -1.65); g.arc(nx + 0.4, -1.65, 0.4, Math.PI, 0); g.lineTo(nx + 0.8, -0.85); g.closePath(); g.fill();
-          g.strokeStyle = GOLD; g.lineWidth = 0.02; g.stroke();
-          g.fillStyle = "#fffaf0"; g.fillRect(x0 + 0.4 + k * sp + sp - 0.07, -(WH - 0.05), 0.14, WH - 0.55);
+          var nx = x0 + 0.4 + k * sp + sp / 2 - 0.55;
+          g.fillStyle = "rgba(100,68,40,.25)"; g.fillRect(nx, -1.9, 1.1, 1.2);
+          g.strokeStyle = GOLD; g.lineWidth = 0.025; g.strokeRect(nx + 0.05, -1.85, 1.0, 1.1);
+          g.save(); g.translate(nx + 0.55, -1.3); g.rotate(Math.PI / 4); g.fillStyle = GOLD; g.fillRect(-0.09, -0.09, 0.18, 0.18); g.restore();
+          g.fillStyle = STONE_L; g.fillRect(x0 + 0.4 + k * sp + sp - 0.07, -(WH - 0.05), 0.14, WH - 0.55);
         }
-        var ex = sd < 0 ? x0 : x0 + ww - 0.5;
-        g.fillStyle = IV; g.fillRect(ex, -(WH + 0.6), 0.5, WH + 0.6);
-        g.fillStyle = GOLD; g.fillRect(ex - 0.04, -(WH + 0.62), 0.58, 0.05);
-        g.fillStyle = IV; g.beginPath(); g.moveTo(ex + 0.02, -(WH + 0.67)); g.quadraticCurveTo(ex + 0.25, -(WH + 1.25), ex + 0.48, -(WH + 0.67)); g.closePath(); g.fill();
-        dot(ex + 0.25, -(WH + 1.1), 0.045, GOLD);
+        var ex = sd < 0 ? x0 : x0 + ww - 0.55;
+        stone(ex, -(WH + 0.55), 0.55, WH + 0.55);
+        g.fillStyle = STONE_L; g.fillRect(ex - 0.06, -(WH + 0.7), 0.67, 0.16);
+        g.fillStyle = GOLD; g.fillRect(ex - 0.06, -(WH + 0.7), 0.67, 0.025);
+        g.fillStyle = STONE; g.beginPath(); g.moveTo(ex + 0.04, -(WH + 0.7)); g.lineTo(ex + 0.275, -(WH + 1.05)); g.lineTo(ex + 0.51, -(WH + 0.7)); g.closePath(); g.fill();
+        dot(ex + 0.275, -(WH + 1.1), 0.05, GOLD);
       });
 
       // the two leaves of the iron gate, thrown open against the inside of the pillars
       [-1, 1].forEach(function (sd) {
         var lw = 1.7, lx = sd < 0 ? -HW : HW - lw, LH = 3.1;
-        g.fillStyle = "#1d1a1c";
+        g.fillStyle = IRON;
         g.fillRect(lx, -LH, 0.07, LH - 0.12); g.fillRect(lx + lw - 0.07, -LH, 0.07, LH - 0.12);
         [0.2, 1.1, 2.0, LH - 0.1].forEach(function (yy) { g.fillRect(lx, -yy - 0.04, lw, 0.07); });
         for (var bx = lx + 0.16; bx < lx + lw - 0.1; bx += 0.14) {
-          g.fillStyle = "#1d1a1c"; g.fillRect(bx, -LH, 0.035, LH - 0.12);
+          g.fillStyle = IRON; g.fillRect(bx, -LH, 0.035, LH - 0.12);
           g.fillStyle = GOLD; g.beginPath(); g.moveTo(bx - 0.03, -LH); g.lineTo(bx + 0.0175, -LH - 0.17); g.lineTo(bx + 0.065, -LH); g.closePath(); g.fill();
         }
         g.strokeStyle = GOLD; g.lineWidth = 0.035;
@@ -901,57 +940,53 @@
         dot(lx + lw / 2, -1.55, 0.06, GOLD);
       });
 
-      // the pillars, each with a stepped plinth, an inlaid panel of vine and flowers, a capital and a chhatri
+      // the pillars: sandstone courses, a plinth, a framed panel, a cornice, a stepped cap and a brass lantern
       [-1, 1].forEach(function (sd) {
         var l = sd < 0 ? -OUT : HW, cc = l + PW / 2;
-        var m = grad(g, l, l + PW, [[0, IV_SH], [0.38, IV], [0.72, "#fffaf0"], [1, IV_SH]]);
-        g.fillStyle = m;
-        g.fillRect(l - 0.14, -0.3, PW + 0.28, 0.3);
-        g.fillRect(l - 0.06, -0.62, PW + 0.12, 0.34);
-        g.fillRect(l, -FT, PW, FT - 0.6);
-        g.fillStyle = GOLD; g.fillRect(l - 0.06, -0.64, PW + 0.12, 0.03);
-        g.fillStyle = "rgba(120,90,50,.1)";
-        for (var f = 1; f < 5; f++) g.fillRect(l + f * PW / 5 - 0.01, -(FT - 0.3), 0.02, FT - 1.1);
-        g.strokeStyle = GOLD; g.lineWidth = 0.022;
-        g.strokeRect(l + 0.17, -(FT - 0.45), PW - 0.34, FT - 1.55);
-        for (var yy = 0.95; yy < FT - 0.7; yy += 0.17) {
-          dot(cc + Math.sin(yy * 5) * PW * 0.18, -yy, 0.03, Math.round(yy / 0.17) % 2 ? "#b8324a" : "#3f7a3a");
+        stone(l, -FT, PW, FT);
+        g.fillStyle = STONE_D; g.fillRect(l - 0.12, -0.7, PW + 0.24, 0.7);
+        g.fillStyle = STONE_L; g.fillRect(l - 0.18, -0.78, PW + 0.36, 0.1);
+        g.fillStyle = GOLD; g.fillRect(l - 0.12, -0.7, PW + 0.24, 0.025);
+        // the framed panel with gold diamonds
+        g.fillStyle = "rgba(100,68,40,.22)"; g.fillRect(l + 0.18, -(FT - 0.45), PW - 0.36, FT - 1.6);
+        g.strokeStyle = GOLD; g.lineWidth = 0.028; g.strokeRect(l + 0.23, -(FT - 0.5), PW - 0.46, FT - 1.7);
+        for (var yy = 1.35; yy < FT - 0.8; yy += 0.5) {
+          g.save(); g.translate(cc, -yy); g.rotate(Math.PI / 4);
+          g.fillStyle = GOLD; g.fillRect(-0.07, -0.07, 0.14, 0.14);
+          g.fillStyle = "#b8324a"; g.fillRect(-0.035, -0.035, 0.07, 0.07);
+          g.restore();
         }
-        // capital
-        g.fillStyle = m; g.fillRect(l - 0.1, -(FT + 0.22), PW + 0.2, 0.22);
-        g.fillStyle = GOLD; g.fillRect(l - 0.1, -(FT + 0.22), PW + 0.2, 0.03); g.fillRect(l - 0.1, -(FT + 0.05), PW + 0.2, 0.025);
-        // the chhatri: four little columns, a cornice, a dome and a gold finial
-        var cb = -(FT + 0.22);
-        g.fillStyle = m; g.fillRect(cc - 0.62, cb - 0.1, 1.24, 0.1);
-        g.fillStyle = "rgba(90,60,40,.4)"; g.fillRect(cc - 0.52, cb - 0.72, 1.04, 0.62);
-        g.fillStyle = m;
-        [-0.5, -0.17, 0.17, 0.5].forEach(function (cx) { g.fillRect(cc + cx - 0.035, cb - 0.72, 0.07, 0.62); });
-        g.beginPath(); g.moveTo(cc - 0.7, cb - 0.72); g.lineTo(cc + 0.7, cb - 0.72); g.lineTo(cc + 0.56, cb - 0.84); g.lineTo(cc - 0.56, cb - 0.84); g.closePath(); g.fill();
-        g.beginPath(); g.moveTo(cc - 0.5, cb - 0.84);
-        g.bezierCurveTo(cc - 0.62, cb - 1.2, cc - 0.14, cb - 1.3, cc, cb - 1.62);
-        g.bezierCurveTo(cc + 0.14, cb - 1.3, cc + 0.62, cb - 1.2, cc + 0.5, cb - 0.84); g.closePath(); g.fill();
-        g.fillStyle = GOLD; g.fillRect(cc - 0.012, cb - 1.95, 0.024, 0.34);
-        dot(cc, cb - 1.7, 0.05, GOLD);
+        // cornice and stepped cap
+        g.fillStyle = STONE_L; g.fillRect(l - 0.2, -(FT + 0.24), PW + 0.4, 0.24);
+        g.fillStyle = GOLD; g.fillRect(l - 0.2, -(FT + 0.24), PW + 0.4, 0.03); g.fillRect(l - 0.2, -(FT + 0.04), PW + 0.4, 0.025);
+        g.fillStyle = stoneGrad(g, l, PW);
+        g.fillRect(l - 0.04, -(FT + 0.42), PW + 0.08, 0.18);
+        g.beginPath(); g.moveTo(l + 0.08, -(FT + 0.42)); g.lineTo(cc - 0.22, -(FT + 0.78)); g.lineTo(cc + 0.22, -(FT + 0.78)); g.lineTo(l + PW - 0.08, -(FT + 0.42)); g.closePath(); g.fill();
+        // the lantern: a brass frame round warm glass, a little roof
+        var ly = FT + 0.78;
+        g.fillStyle = GOLD; g.fillRect(cc - 0.2, -(ly + 0.05), 0.4, 0.05);
+        g.fillStyle = grad(g, cc - 0.16, cc + 0.16, [[0, "#f6c970"], [0.5, "#fff0c0"], [1, "#f1bd62"]]);
+        g.fillRect(cc - 0.16, -(ly + 0.45), 0.32, 0.4);
+        g.fillStyle = GOLD;
+        g.fillRect(cc - 0.18, -(ly + 0.46), 0.03, 0.42); g.fillRect(cc + 0.15, -(ly + 0.46), 0.03, 0.42); g.fillRect(cc - 0.01, -(ly + 0.46), 0.02, 0.42);
+        g.fillStyle = IRON; g.beginPath(); g.moveTo(cc - 0.24, -(ly + 0.45)); g.lineTo(cc, -(ly + 0.68)); g.lineTo(cc + 0.24, -(ly + 0.45)); g.closePath(); g.fill();
+        dot(cc, -(ly + 0.72), 0.04, GOLD);
         // a strand of marigolds down the pillar's inner edge
         for (var b = 0, by = FT - 0.25; by > 0.95; b++, by -= 0.07) dot(sd * HW - sd * 0.045, -by, 0.034, b % 2 ? "#f39a1e" : "#ffc33a");
       });
 
-      // the fascia across the top of the opening, with a gold edge, a row of rosettes, and the board
-      var FL = OUT + 0.12;
-      g.fillStyle = grad(g, -FL, FL, [[0, IV_SH], [0.5, "#fffaf0"], [1, IV_SH]]);
-      g.fillRect(-FL, -FT, 2 * FL, RG.fas);
+      // the fascia across the top of the opening: stone, a gold edge, and the wine board with the name
+      var FL = OUT + 0.14;
+      stone(-FL, -FT, 2 * FL, RG.fas);
       g.fillStyle = GOLD; g.fillRect(-FL, -FT, 2 * FL, 0.05); g.fillRect(-FL, -BB - 0.05, 2 * FL, 0.05);
-      for (var rx = -FL + 0.2; rx < FL - 0.1; rx += 0.3) {
-        dot(rx, -FT + 0.13, 0.04, GOLD);
-        dot(rx, -FT + 0.13, 0.018, "#b8324a");
-      }
+      g.fillStyle = "rgba(60,36,16,.3)"; g.fillRect(-HW, -BB, 2 * HW, 0.08);      // shadow under the beam
       var px = -(HW - 0.1), pw = 2 * (HW - 0.1), py = -(FT - 0.25), ph = RG.fas - 0.36;
       g.fillStyle = WINE; round(g, px, py, pw, ph, 0.07); g.fill();
       g.strokeStyle = GOLD; g.lineWidth = 0.02; round(g, px + 0.07, py + 0.07, pw - 0.14, ph - 0.14, 0.05); g.stroke();
       [[px + 0.2, py + 0.2], [px + pw - 0.2, py + 0.2], [px + 0.2, py + ph - 0.2], [px + pw - 0.2, py + ph - 0.2]].forEach(function (c) { dot(c[0], c[1], 0.035, GOLD); });
       if (front) {
         g.textAlign = "center"; g.textBaseline = "alphabetic";
-        function spaced(s) { return s.split("").join(" "); }
+        function spaced(s) { return s.split("").join(" "); }
         g.fillStyle = "#e9c874";
         g.font = '700 0.125px "HA Ornate", Georgia, serif';
         g.fillText(spaced("WELCOME TO"), 0, py + 0.3);
@@ -977,30 +1012,26 @@
         for (var q = 0, yq = top - 0.07; yq > top - len; q++, yq -= 0.065) dot(hs, -yq, 0.028, q % 2 ? "#f39a1e" : "#ffc33a");
       }
 
-      // the ogee crown above the fascia, with a medallion and a gold finial
-      g.beginPath();
-      g.moveTo(-CW, -FT);
-      var c0 = crownAt(1), n = 10, i, c;
-      for (i = 1; i <= n; i++) { c = crownAt(i / n); g.lineTo(-c[0], -FT - c[1]); }
-      g.quadraticCurveTo(0, -FT - 1.65, 0, -FT - 1.75);
-      g.quadraticCurveTo(0, -FT - 1.65, c0[0], -FT - c0[1]);
-      for (i = n - 1; i >= 0; i--) { c = crownAt(i / n); g.lineTo(c[0], -FT - c[1]); }
-      g.closePath();
-      g.fillStyle = grad(g, -CW, CW, [[0, IV_SH], [0.5, "#fffaf0"], [1, IV_SH]]); g.fill();
-      g.strokeStyle = GOLD; g.lineWidth = 0.05; g.stroke();
-      dot(0, -FT - 0.66, 0.38, GOLD);
-      dot(0, -FT - 0.66, 0.33, WINE);
-      g.strokeStyle = "#e9c874"; g.lineWidth = 0.014; g.beginPath(); g.arc(0, -FT - 0.66, 0.285, 0, 6.2832); g.stroke();
+      // the parapet along the top, with a raised block in the middle carrying the couple's plaque
+      g.fillStyle = STONE_L; g.fillRect(-FL - 0.08, -(FT + 0.16), 2 * FL + 0.16, 0.16);
+      g.fillStyle = GOLD; g.fillRect(-FL - 0.08, -(FT + 0.16), 2 * FL + 0.16, 0.025);
+      stone(-1.7, -(FT + 1.0), 3.4, 0.86);
+      g.fillStyle = STONE_L; g.fillRect(-1.85, -(FT + 1.14), 3.7, 0.14);
+      g.fillStyle = GOLD; g.fillRect(-1.85, -(FT + 1.14), 3.7, 0.025);
+      dot(-1.78, -(FT + 1.2), 0.06, GOLD); dot(1.78, -(FT + 1.2), 0.06, GOLD);
+      g.fillStyle = WINE; round(g, -0.95, -(FT + 0.9), 1.9, 0.66, 0.06); g.fill();
+      g.strokeStyle = GOLD; g.lineWidth = 0.02; round(g, -0.9, -(FT + 0.85), 1.8, 0.56, 0.04); g.stroke();
       if (front) {
         g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fbe9b4";
-        fitText(g, "H & A", '400 {s}px "HA Names", "HA Script", "Snell Roundhand", cursive', 0.3, 0.5);
-        g.fillText("H & A", 0, -FT - 0.66 + 0.1);
-      } else dot(0, -FT - 0.66, 0.06, GOLD);
-      g.fillStyle = GOLD;
-      g.fillRect(-0.012, -FT - 2.15, 0.024, 0.4);
-      dot(0, -FT - 1.86, 0.06, GOLD);
-      g.beginPath(); g.ellipse(0, -FT - 1.76, 0.1, 0.028, 0, 0, 6.2832); g.fill();
+        fitText(g, "H & A", '400 {s}px "HA Names", "HA Script", "Snell Roundhand", cursive', 0.4, 1.5);
+        g.fillText("H & A", 0, -(FT + 0.9) + 0.45);
+      } else dot(0, -(FT + 0.57), 0.07, GOLD);
     });
+  }
+
+  // the sandstone shading across a block, as a fill style (for the cap, which has no courses)
+  function stoneGrad(g, l, w) {
+    return grad(g, l, l + w, [[0, "#b99565"], [0.3, "#d8b88a"], [0.72, "#ecd5ab"], [1, "#b99565"]]);
   }
 
   function round(g, x, y, w, h, r) {
@@ -1114,7 +1145,7 @@
     var zResort = zGate[0] + len[0] * 0.5, rgate = null, rgateFonts = false;
     var pals = venues.map(function (v) { return palette(v.id); });
 
-    var floor = makeFloor();
+    var floor = makeFloor(), floorB = makeFloor(true);
     var S = {
       lamp: mipmap(makeLamp()), cypress: mipmap(makeCypress()), palm: mipmap(makePalm()), urn: mipmap(makeUrn()),
       bush: mipmap(makeBush()), chhatri: mipmap(makeChhatri()), curtain: mipmap(makeCurtain()),
@@ -1375,11 +1406,12 @@
         g.beginPath();
         g.rect(x0, y, x1 - x0, rh);
         // (laid one over another with these opacities they add up to the bilinear mix)
-        floorFill(g, floorTex(ly, lx), 1, A, B, C, D, E, G);
-        if (ax > 0.004) floorFill(g, floorTex(ly, lx + 1), ax, A, B, C, D, E, G);
+        var fl = Zs >= zGate[0] && Zs < zResort ? floorB : floor;      // bare sandstone up to the gate, the runner after it
+        floorFill(g, floorTex(fl, ly, lx), 1, A, B, C, D, E, G);
+        if (ax > 0.004) floorFill(g, floorTex(fl, ly, lx + 1), ax, A, B, C, D, E, G);
         if (ay > 0.004) {
-          floorFill(g, floorTex(ly + 1, lx), (1 - ax) * ay / (1 - ax * ay), A, B, C, D, E, G);
-          if (ax > 0.004) floorFill(g, floorTex(ly + 1, lx + 1), ax * ay, A, B, C, D, E, G);
+          floorFill(g, floorTex(fl, ly + 1, lx), (1 - ax) * ay / (1 - ax * ay), A, B, C, D, E, G);
+          if (ax > 0.004) floorFill(g, floorTex(fl, ly + 1, lx + 1), ax * ay, A, B, C, D, E, G);
         }
       }
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1395,10 +1427,10 @@
     }
 
     // a copy of the floor, halved ly times along and lx across, as a pattern repeating along the path
-    function floorTex(ly, lx) {
-      var row = floor[ly], t = row[lx];
+    function floorTex(fl, ly, lx) {
+      var row = fl[ly], t = row[lx];
       if (!t) {
-        var fi = floorTex(ly, lx - 1).img;
+        var fi = floorTex(fl, ly, lx - 1).img;
         t = row[lx] = floorCopy(fi, fi.width / 2, fi.height);
       }
       if (!t.pat) t.pat = bg.createPattern(t.img, "repeat-y");
