@@ -837,7 +837,7 @@
      front (and a plainer one of the back, so no lettering is ever seen reversed), drawn in metres from the foot
      of the gate's middle: RG.half is the opening's half-width, RG.pw a pillar's width, RG.beam the height the
      fascia starts at and RG.fas how deep it is; the crown stands on the fascia, RG.cw half as wide as it is */
-  var RG = { half: 3.3, pw: 1.15, beam: 3.85, fas: 1.6, cw: 2.7, w: 10.4, h: 7.9 };
+  var RG = { half: 4.0, pw: 1.25, beam: 3.85, fas: 1.8, cw: 3.4, wall: 7.4, w: 25.6, h: 8.2 };
   RG.top = RG.beam + RG.fas;
   // the right-hand curve of the crown, from its foot (t = 0) up to where it turns in towards the tip (t = 1):
   // [x, height above the fascia]
@@ -858,8 +858,49 @@
   function makeResortGate(front) {
     var IV = "#f5eddf", IV_SH = "#d6c8ae", GOLD = "#c99a3e", WINE = "#6a1e2e";
     var HW = RG.half, PW = RG.pw, BB = RG.beam, FT = RG.top, OUT = HW + PW, CW = RG.cw;
-    return sheet(RG.w, RG.h, front ? 150 : 56, function (g) {
+    return sheet(RG.w, RG.h, front ? 100 : 40, function (g) {
       function dot(x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); }
+      // the boundary wall running off to either side, with arched niches and a post at its far end
+      var WL = OUT + RG.wall, WH = 2.3;
+      [-1, 1].forEach(function (sd) {
+        var x0 = sd < 0 ? -WL : OUT, ww = WL - OUT;
+        g.fillStyle = grad(g, x0, x0 + ww, [[0, IV_SH], [0.5, IV], [1, IV_SH]]);
+        g.fillRect(x0, -WH, ww, WH);
+        g.fillStyle = "#cdb98f"; g.fillRect(x0, -0.5, ww, 0.5);
+        g.fillStyle = GOLD; g.fillRect(x0, -0.53, ww, 0.03); g.fillRect(x0, -WH, ww, 0.04);
+        g.fillStyle = "#fffaf0"; g.fillRect(x0 - 0.05, -(WH + 0.16), ww + 0.1, 0.16);
+        g.fillStyle = GOLD; g.fillRect(x0 - 0.05, -(WH + 0.16), ww + 0.1, 0.025);
+        var nn = Math.floor((ww - 0.8) / 1.5), sp = (ww - 0.8) / nn;
+        for (var k = 0; k < nn; k++) {
+          var nx = x0 + 0.4 + k * sp + sp / 2 - 0.4;
+          g.fillStyle = "rgba(110,76,48,.2)";
+          g.beginPath(); g.moveTo(nx, -0.85); g.lineTo(nx, -1.65); g.arc(nx + 0.4, -1.65, 0.4, Math.PI, 0); g.lineTo(nx + 0.8, -0.85); g.closePath(); g.fill();
+          g.strokeStyle = GOLD; g.lineWidth = 0.02; g.stroke();
+          g.fillStyle = "#fffaf0"; g.fillRect(x0 + 0.4 + k * sp + sp - 0.07, -(WH - 0.05), 0.14, WH - 0.55);
+        }
+        var ex = sd < 0 ? x0 : x0 + ww - 0.5;
+        g.fillStyle = IV; g.fillRect(ex, -(WH + 0.6), 0.5, WH + 0.6);
+        g.fillStyle = GOLD; g.fillRect(ex - 0.04, -(WH + 0.62), 0.58, 0.05);
+        g.fillStyle = IV; g.beginPath(); g.moveTo(ex + 0.02, -(WH + 0.67)); g.quadraticCurveTo(ex + 0.25, -(WH + 1.25), ex + 0.48, -(WH + 0.67)); g.closePath(); g.fill();
+        dot(ex + 0.25, -(WH + 1.1), 0.045, GOLD);
+      });
+
+      // the two leaves of the iron gate, thrown open against the inside of the pillars
+      [-1, 1].forEach(function (sd) {
+        var lw = 1.7, lx = sd < 0 ? -HW : HW - lw, LH = 3.1;
+        g.fillStyle = "#1d1a1c";
+        g.fillRect(lx, -LH, 0.07, LH - 0.12); g.fillRect(lx + lw - 0.07, -LH, 0.07, LH - 0.12);
+        [0.2, 1.1, 2.0, LH - 0.1].forEach(function (yy) { g.fillRect(lx, -yy - 0.04, lw, 0.07); });
+        for (var bx = lx + 0.16; bx < lx + lw - 0.1; bx += 0.14) {
+          g.fillStyle = "#1d1a1c"; g.fillRect(bx, -LH, 0.035, LH - 0.12);
+          g.fillStyle = GOLD; g.beginPath(); g.moveTo(bx - 0.03, -LH); g.lineTo(bx + 0.0175, -LH - 0.17); g.lineTo(bx + 0.065, -LH); g.closePath(); g.fill();
+        }
+        g.strokeStyle = GOLD; g.lineWidth = 0.035;
+        g.beginPath(); g.arc(lx + lw / 2, -1.55, 0.42, 0, 6.2832); g.stroke();
+        g.beginPath(); g.arc(lx + lw / 2, -1.55, 0.2, 0, 6.2832); g.stroke();
+        dot(lx + lw / 2, -1.55, 0.06, GOLD);
+      });
+
       // the pillars, each with a stepped plinth, an inlaid panel of vine and flowers, a capital and a chhatri
       [-1, 1].forEach(function (sd) {
         var l = sd < 0 ? -OUT : HW, cc = l + PW / 2;
@@ -914,7 +955,7 @@
         g.fillStyle = "#e9c874";
         g.font = '700 0.125px "HA Ornate", Georgia, serif';
         g.fillText(spaced("WELCOME TO"), 0, py + 0.3);
-        fitText(g, "Atharva Greens Resort", '400 {s}px "HA Script", "Snell Roundhand", cursive', 0.66, pw - 0.9);
+        fitText(g, "Atharva Greens Resort", '400 {s}px "HA Names", "HA Script", "Snell Roundhand", cursive', 0.78, pw - 1.0);
         g.fillStyle = "rgba(24,4,10,.55)"; g.fillText("Atharva Greens Resort", 0.014, py + 0.83 + 0.016);
         g.fillStyle = "#fbe9b4"; g.fillText("Atharva Greens Resort", 0, py + 0.83);
         g.fillStyle = "#e9c874";
@@ -952,7 +993,7 @@
       g.strokeStyle = "#e9c874"; g.lineWidth = 0.014; g.beginPath(); g.arc(0, -FT - 0.66, 0.285, 0, 6.2832); g.stroke();
       if (front) {
         g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fbe9b4";
-        fitText(g, "H & A", '400 {s}px "HA Script", "Snell Roundhand", cursive', 0.3, 0.5);
+        fitText(g, "H & A", '400 {s}px "HA Names", "HA Script", "Snell Roundhand", cursive', 0.3, 0.5);
         g.fillText("H & A", 0, -FT - 0.66 + 0.1);
       } else dot(0, -FT - 0.66, 0.06, GOLD);
       g.fillStyle = GOLD;
@@ -1116,17 +1157,19 @@
         for (var g = 0; g < n; g++) if (z > zGate[g] - CLEAR_BEFORE && z < zGate[g] + CLEAR_AFTER) return false;
         return z < zGate[n - 1] + BEYOND;
       }
-      function atResort(z) { return Math.abs(z - zResort) < 2.6; }
+      function atResort(z) { return Math.abs(z - zResort) < 4.2; }
+      // the approach to the main gate is kept bare: no lamps, urns, garlands or spires crowding in front of it
+      function gateZone(z) { return z > zResort - 9 && z < zResort + 6; }
       var end = zGate[n - 1] + BEYOND;
       for (var z = 3; z < end; z += LAMP_EVERY) {
-        if (clear(z)) {
+        if (clear(z) && !gateZone(z)) {
           things.push({ k: "lamp", x: -LAMP_X, z: z }, { k: "lamp", x: LAMP_X, z: z });
           things.push({ k: "lights", z: z + 0.01 });
         }
-        if (clear(z + 3)) things.push({ k: "urn", x: -LAMP_X, z: z + 3 }, { k: "urn", x: LAMP_X, z: z + 3 });
-        if (clear(z) && clear(z + LAMP_EVERY)) things.push({ k: "garland", z: z + LAMP_EVERY / 2, z0: z, z1: z + LAMP_EVERY });
+        if (clear(z + 3) && !gateZone(z + 3)) things.push({ k: "urn", x: -LAMP_X, z: z + 3 }, { k: "urn", x: LAMP_X, z: z + 3 });
+        if (clear(z) && clear(z + LAMP_EVERY) && !gateZone(z) && !gateZone(z + LAMP_EVERY)) things.push({ k: "garland", z: z + LAMP_EVERY / 2, z0: z, z1: z + LAMP_EVERY });
         // one cypress spire behind each urn, so the avenue reads as a rhythm rather than a hedge
-        if (clear(z + 3) && Math.abs(z + 3.4 - zResort) > 5.2) things.push({ k: "cypress", x: -2.55, z: z + 3.4 }, { k: "cypress", x: 2.55, z: z + 3.4 });
+        if (clear(z + 3) && !gateZone(z + 3.4)) things.push({ k: "cypress", x: -2.55, z: z + 3.4 }, { k: "cypress", x: 2.55, z: z + 3.4 });
       }
       for (z = 6; z < end; z += 12) {
         if (clear(z) && !atResort(z)) things.push({ k: "palm", x: -4.6 - r() * 0.8, z: z });
@@ -1137,13 +1180,15 @@
         if (clear(z) && !atResort(z)) things.push({ k: "bush", x: sd * (3.3 + r() * 0.4), z: z });
       }
       for (z = 2; z < end; z += 3.2 + r() * 3) {
-        things.push({ k: "tree", t: (r() * 3) | 0, x: (r() < 0.5 ? -1 : 1) * (7.5 + r() * 9), z: z });
+        var tt = (r() * 3) | 0, tx = (r() < 0.5 ? -1 : 1) * (7.5 + r() * 9);
+        if (!(Math.abs(z - zResort) < 3 && Math.abs(tx) < 14)) things.push({ k: "tree", t: tt, x: tx, z: z });
       }
       for (z = 20; z < end; z += 44) {
         things.push({ k: "chhatri", x: ((z / 44) | 0) % 2 ? -11.5 : 12, z: z });
       }
       for (var s = 0; s < n - 1; s++) {
         var zs = zGate[s] + Math.round(len[s] * 0.5 / LAMP_EVERY) * LAMP_EVERY + 3 + 0.8;
+        if (s === 0) zs = zResort + 11.3;     // (the first signpost stands beyond the gate)
         things.push({ k: "sign", x: 2.02, z: zs, to: s + 1 });
       }
       for (var gi = 0; gi < n; gi++) {
@@ -1897,7 +1942,7 @@
     function makeSigns() {
       for (var s = 1; s < n; s++) signs[s] = makeSign(venues[s].title, venues[s].place);
       // (the gate has lettering too: drawn once the fonts are in, and again if they were not yet)
-      var inFont = !doc.fonts || !doc.fonts.check || doc.fonts.check('400 20px "HA Script"');
+      var inFont = !doc.fonts || !doc.fonts.check || (doc.fonts.check('400 20px "HA Names"') && doc.fonts.check('400 20px "HA Script"'));
       if (!rgate || (inFont && !rgateFonts)) {
         rgate = { front: mipmap(makeResortGate(true)), back: mipmap(makeResortGate(false)) };
         rgateFonts = inFont;

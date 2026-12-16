@@ -752,7 +752,7 @@
     });
 
     // the signposts carry lettering, so they are drawn once the fonts are in
-    var fontsIn = Promise.all(['400 20px "HA Script"', '700 20px "HA Ornate"', 'italic 600 20px "HA Serif"'].map(function (f) {
+    var fontsIn = Promise.all(['400 20px "HA Script"', '400 20px "HA Names"', '700 20px "HA Ornate"', 'italic 600 20px "HA Serif"'].map(function (f) {
       return doc.fonts && doc.fonts.load ? doc.fonts.load(f).catch(function () {}) : 0;
     }));
     var signsDrawn = fontsIn.then(function () { R.makeSigns(); wake(); });
